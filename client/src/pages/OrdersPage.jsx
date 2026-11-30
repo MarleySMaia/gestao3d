@@ -3,7 +3,7 @@ import {
   AlarmClock, Building2, CalendarClock, Check, CircleDollarSign, Filter, ImageOff, Pencil, Plus, Printer, Search, Store, User, Wallet, X,
 } from 'lucide-react';
 import { api } from '../lib/api';
-import { CLIENT_TYPES, PAYMENTS, PAYMENT_MAP, STATUSES, STATUS_MAP } from '../lib/constants';
+import { CLIENT_TYPES, PAYMENTS, PAYMENT_MAP, STATUSES, STATUS_MAP, isInternal, statusesFor } from '../lib/constants';
 import { dateBR, daysUntil, duration, money, number } from '../lib/format';
 import OrderModal from '../components/OrderModal';
 import { Badge, ImageLightbox, Modal, useToast } from '../components/ui';
@@ -72,7 +72,7 @@ function StatusSelect({ order, onChange }) {
   return (
     <select value={order.status} onChange={(e) => onChange(order, { status: e.target.value })}
       className={`w-full cursor-pointer rounded-lg border px-2 py-1.5 text-sm font-bold outline-none focus:ring-2 focus:ring-amber-400/40 ${s?.cls}`}>
-      {STATUSES.map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}
+      {statusesFor(order.client_type, order.status).map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}
     </select>
   );
 }
@@ -80,6 +80,19 @@ function StatusSelect({ order, onChange }) {
 function PaymentCell({ order, onChange }) {
   const p = PAYMENT_MAP[order.payment_status];
   const remaining = order.total_price - order.amount_paid;
+  // uso interno: produção própria, sem cobrança — mostra só o valor de referência
+  if (isInternal(order.client_type)) {
+    return (
+      <div className="space-y-1">
+        <div className="font-mono text-base font-bold text-zinc-300 tabular-nums" title="Valor de referência para venda">
+          {order.total_price > 0 ? money(order.total_price) : '—'}
+        </div>
+        <div className="flex items-center gap-1 text-[11px] font-semibold text-indigo-300">
+          <Building2 size={12} /> Produção interna
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="space-y-1">
       <div className="font-mono text-lg font-black text-white tabular-nums">{money(order.total_price)}</div>
@@ -197,6 +210,8 @@ export default function OrdersPage({ newOrderPrefill, clearPrefill }) {
       if (status === 'producao' && !['fila', 'imprimindo', 'pos'].includes(o.status)) return false;
       if (status === 'atrasados' && !(o.due_date && daysUntil(o.due_date) < 0 && !isClosed(o))) return false;
       if (!['todos', 'abertos', 'producao', 'atrasados'].includes(status) && o.status !== status) return false;
+      // filtros de pagamento não se aplicam à produção interna
+      if (payment !== 'todos' && isInternal(o.client_type)) return false;
       if (payment === 'areceber' && (o.payment_status === 'pago' || ['cancelado', 'orcamento'].includes(o.status))) return false;
       if (!['todos', 'areceber'].includes(payment) && o.payment_status !== payment) return false;
       if (nq) {

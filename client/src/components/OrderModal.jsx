@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Calculator as CalcIcon, ChevronDown, Save, Trash2, Wand2 } from 'lucide-react';
+import { Building2, Calculator as CalcIcon, ChevronDown, Save, Trash2, Wand2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { calculate, emptyCalc } from '../lib/calc';
 import { addDaysISO, money, parseNum, todayISO } from '../lib/format';
-import { PAYMENTS, STATUSES } from '../lib/constants';
+import { PAYMENTS, isInternal, statusesFor } from '../lib/constants';
 import { useData } from '../lib/store';
 import Calculator from './Calculator';
 import ClientPicker from './ClientPicker';
 import ImageField from './ImageField';
 import { Field, ImageLightbox, Modal, NumInput, useToast } from './ui';
+
+const autoDueDate = () => addDaysISO(todayISO(), 3);
 
 const toForm = (order, settings, filaments) => {
   const base = emptyCalc(settings, filaments);
@@ -22,7 +24,7 @@ const toForm = (order, settings, filaments) => {
       status: 'orcamento',
       payment_status: 'pendente',
       order_date: todayISO(),
-      due_date: addDaysISO(todayISO(), 3),
+      due_date: autoDueDate(),
       notes: '',
       image: null,
     };
@@ -62,6 +64,21 @@ export default function OrderModal({ open, order, onClose, onSaved, onDelete }) 
   }, [open, order]);
 
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
+  const internal = isInternal(form.client_type);
+
+  // troca do tipo de cliente: "uso interno" não tem orçamento, pagamento nem prazo obrigatório
+  const changeClient = (patch) => setForm((f) => {
+    const next = { ...f, ...patch };
+    const toInternal = isInternal(next.client_type) && !isInternal(f.client_type);
+    const fromInternal = !isInternal(next.client_type) && isInternal(f.client_type);
+    if (toInternal) {
+      if (next.status === 'orcamento') next.status = 'fila';
+      // pedido novo: tira a previsão automática (só fica se você preencher)
+      if (!isEdit && f.due_date === autoDueDate()) next.due_date = '';
+    }
+    if (fromInternal && !isEdit && !f.due_date) next.due_date = autoDueDate();
+    return next;
+  });
   const result = useMemo(() => calculate(form.calc, settings || {}, filaments), [form.calc, settings, filaments]);
 
   const cleanupUploads = (keep) => {
@@ -153,25 +170,32 @@ export default function OrderModal({ open, order, onClose, onSaved, onDelete }) 
             </Field>
             <div>
               <span className="label">Cliente</span>
-              <ClientPicker clientType={form.client_type} clientId={form.client_id} onChange={set} />
+              <ClientPicker clientType={form.client_type} clientId={form.client_id} onChange={changeClient} />
+              {internal && (
+                <p className="mt-2 flex items-center gap-1.5 text-xs text-indigo-300">
+                  <Building2 size={13} /> Produção própria (estoque, evento, revenda): sem orçamento e sem controle de pagamento.
+                </p>
+              )}
             </div>
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <div className={`grid grid-cols-2 gap-3 ${internal ? 'lg:grid-cols-3' : 'lg:grid-cols-4'}`}>
               <Field label="Data do pedido">
                 <input type="date" className="input" value={form.order_date} onChange={(e) => set({ order_date: e.target.value })} />
               </Field>
-              <Field label="Previsão de entrega">
+              <Field label={internal ? 'Previsão (opcional)' : 'Previsão de entrega'}>
                 <input type="date" className="input" value={form.due_date} onChange={(e) => set({ due_date: e.target.value })} />
               </Field>
               <Field label="Status de produção">
                 <select className="input" value={form.status} onChange={(e) => set({ status: e.target.value })}>
-                  {STATUSES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+                  {statusesFor(form.client_type, order?.status).map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
                 </select>
               </Field>
-              <Field label="Pagamento">
-                <select className="input" value={form.payment_status} onChange={(e) => set({ payment_status: e.target.value })}>
-                  {PAYMENTS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
-                </select>
-              </Field>
+              {!internal && (
+                <Field label="Pagamento">
+                  <select className="input" value={form.payment_status} onChange={(e) => set({ payment_status: e.target.value })}>
+                    {PAYMENTS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+                  </select>
+                </Field>
+              )}
             </div>
             <Field label="Observações">
               <textarea className="input min-h-[64px]" rows={2} placeholder="Cor, acabamento, detalhes combinados…"
@@ -201,7 +225,7 @@ export default function OrderModal({ open, order, onClose, onSaved, onDelete }) 
 
         {/* valor final */}
         <div className="flex flex-col gap-3 rounded-xl border-2 border-zinc-700 bg-zinc-950 p-4 sm:flex-row sm:items-end">
-          <Field label="Valor final do pedido (editável)" className="sm:w-72">
+          <Field label={internal ? "Valor de referência p/ venda (editável)" : "Valor final do pedido (editável)"} className="sm:w-72">
             <NumInput value={form.total_price} onChange={(v) => set({ total_price: v })} prefix="R$"
               className="[&_input]:py-3 [&_input]:font-mono [&_input]:text-2xl [&_input]:font-black" placeholder="0,00" />
           </Field>
