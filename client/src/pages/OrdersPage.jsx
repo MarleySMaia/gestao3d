@@ -79,7 +79,9 @@ function StatusSelect({ order, onChange }) {
 
 function PaymentCell({ order, onChange }) {
   const p = PAYMENT_MAP[order.payment_status];
-  const remaining = order.total_price - order.amount_paid;
+  const shipping = Number(order.shipping) || 0;
+  const amountDue = order.total_price + shipping; // pedido + frete
+  const remaining = amountDue - order.amount_paid;
   // uso interno: produção própria, sem cobrança — mostra só o valor de referência
   if (isInternal(order.client_type)) {
     return (
@@ -95,13 +97,18 @@ function PaymentCell({ order, onChange }) {
   }
   return (
     <div className="space-y-1">
-      <div className="font-mono text-lg font-black text-white tabular-nums">{money(order.total_price)}</div>
+      <div className="font-mono text-lg font-black text-white tabular-nums">{money(amountDue)}</div>
+      {shipping > 0 && (
+        <div className="-mt-1 text-[11px] text-zinc-400" title={`Pedido ${money(order.total_price)} + frete ${money(shipping)}`}>
+          inclui frete {money(shipping)}
+        </div>
+      )}
       <div className="flex items-center gap-1.5">
         <select value={order.payment_status} onChange={(e) => onChange(order, { payment_status: e.target.value })}
           className={`cursor-pointer rounded-md border px-1.5 py-0.5 text-xs font-bold outline-none ${p?.cls}`}>
           {PAYMENTS.map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}
         </select>
-        {order.payment_status !== 'pago' && order.total_price > 0 && (
+        {order.payment_status !== 'pago' && amountDue > 0 && (
           <button type="button" title="Marcar como pago" onClick={() => onChange(order, { payment_status: 'pago' })}
             className="flex items-center gap-1 rounded-md border border-emerald-500/60 bg-emerald-500/10 px-1.5 py-0.5 text-xs font-bold text-emerald-300 hover:bg-emerald-500 hover:text-white">
             <Check size={12} /> Pago

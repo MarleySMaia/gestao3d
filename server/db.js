@@ -66,6 +66,13 @@ CREATE TABLE IF NOT EXISTS payments (
 CREATE INDEX IF NOT EXISTS idx_payments_order ON payments(order_id);
 `);
 
+// ---------- migrações (bancos já existentes) ----------
+const orderCols = db.prepare('PRAGMA table_info(orders)').all().map((c) => c.name);
+if (!orderCols.includes('shipping')) {
+  // frete cobrado do cliente; o valor a pagar = total_price + shipping
+  db.exec('ALTER TABLE orders ADD COLUMN shipping REAL NOT NULL DEFAULT 0');
+}
+
 export const DEFAULT_SETTINGS = {
   energy_kwh: 0.95,          // R$/kWh
   printer_watts: 150,        // W
