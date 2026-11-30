@@ -89,8 +89,9 @@ export default function OrderModal({ open, order, onClose, onSaved, onDelete }) 
       ...form,
       filament_id: c.filament_id || null,
       filament_label: result.filament?.name || '',
-      weight_g: parseNum(c.weight_g),
-      print_minutes: Math.round(parseNum(c.hours) * 60 + parseNum(c.minutes)),
+      // sempre por peça (no modo "placa" a calculadora já divide os totais)
+      weight_g: Math.round(result.weight * 100) / 100,
+      print_minutes: Math.round(result.hours * 60),
       quantity: result.qty,
       total_price: parseNum(form.total_price),
       calc: c,
