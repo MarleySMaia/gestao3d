@@ -1,9 +1,36 @@
 import { useMemo } from 'react';
-import { CheckCheck, Clock, Package, Percent, Wrench, Zap, Cog, Weight, Layers, RotateCcw } from 'lucide-react';
-import { calculate } from '../lib/calc';
+import { CheckCheck, Clock, Package, Percent, Wrench, Zap, Cog, Weight, Layers, RotateCcw, Box, LayoutGrid, Equal } from 'lucide-react';
+import { calculate, switchInputMode } from '../lib/calc';
 import { money, number } from '../lib/format';
 import { useData } from '../lib/store';
 import { Field, NumInput, Segmented } from './ui';
+
+/** horas decimais -> "4h 30min", "11min 44s" */
+function fmtTime(hours) {
+  const totalSec = Math.round((hours || 0) * 3600);
+  const h = Math.floor(totalSec / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const s = totalSec % 60;
+  if (h) return `${h}h ${String(m).padStart(2, '0')}min`;
+  if (m) return s ? `${m}min ${String(s).padStart(2, '0')}s` : `${m}min`;
+  return `${s}s`;
+}
+
+/** caixa de preço (por peça / total) com custo e lucro */
+function PriceBox({ title, value, cost, profit, highlight }) {
+  return (
+    <div className={`min-w-0 rounded-lg p-2.5 ${highlight ? 'border border-amber-400/60 bg-amber-400/15' : 'border border-zinc-700/70 bg-zinc-950/40'}`}>
+      <div className={`truncate text-[11px] font-bold uppercase tracking-wide ${highlight ? 'text-amber-300' : 'text-zinc-400'}`}>{title}</div>
+      <div className={`truncate font-mono font-black tabular-nums ${highlight ? 'text-2xl text-amber-300 sm:text-3xl' : 'text-xl text-white sm:text-2xl'}`}>
+        {money(value)}
+      </div>
+      <div className="mt-1 space-y-0.5 text-[11px] text-zinc-400">
+        <div className="flex justify-between gap-1"><span>Custo</span><b className="text-zinc-200">{money(cost)}</b></div>
+        <div className="flex justify-between gap-1"><span>Lucro</span><b className="text-emerald-300">{money(profit)}</b></div>
+      </div>
+    </div>
+  );
+}
 
 /** escolhe se o valor vale para cada peça ou para o pedido todo */
 function ScopeToggle({ value, onChange }) {
@@ -77,8 +104,23 @@ export default function Calculator({ value, onChange, onApply, applyLabel = 'Apl
     <div className="grid gap-5 lg:grid-cols-[1fr_1.05fr]">
       {/* ENTRADAS */}
       <div className="space-y-4">
+        {/* como os dados serão informados */}
+        <div>
+          <span className="label">Como vai informar peso e tempo?</span>
+          <Segmented
+            nowrap
+            className="w-full [&>button]:flex-1"
+            value={r.inputMode}
+            onChange={(mode) => onChange(switchInputMode(value, mode))}
+            options={[
+              { value: 'peca', label: 'Por peça', icon: <Box size={15} /> },
+              { value: 'placa', label: 'Placa inteira (fatiador)', icon: <LayoutGrid size={15} /> },
+            ]}
+          />
+        </div>
+
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Filamento" className="col-span-2 sm:col-span-1">
+          <Field label="Filamento" className="col-span-2">
             <select className="input" value={value.filament_id ?? ''} onChange={(e) => set('filament_id')(e.target.value)}>
               <option value="">— selecione —</option>
               {filaments.map((f) => (
@@ -88,19 +130,43 @@ export default function Calculator({ value, onChange, onApply, applyLabel = 'Apl
               ))}
             </select>
           </Field>
-          <Field label="Peso (de 1 peça)" className="col-span-2 sm:col-span-1">
+          <Field label={r.inputMode === 'placa' ? 'Peso total da placa' : 'Peso (de 1 peça)'} className="col-span-2 sm:col-span-1">
             <NumInput value={value.weight_g} onChange={set('weight_g')} suffix="g" placeholder="0" />
           </Field>
-          <Field label="Tempo (de 1 peça)" className="col-span-2 sm:col-span-1">
+          <Field label={r.inputMode === 'placa' ? 'Tempo total da placa' : 'Tempo (de 1 peça)'} className="col-span-2 sm:col-span-1">
             <div className="flex gap-2">
               <NumInput value={value.hours} onChange={set('hours')} suffix="h" placeholder="0" />
               <NumInput value={value.minutes} onChange={set('minutes')} suffix="min" placeholder="0" />
             </div>
           </Field>
-          <Field label="Quantidade de peças" className="col-span-2 sm:col-span-1">
-            <NumInput value={value.quantity} onChange={set('quantity')} suffix="un" placeholder="1" />
-          </Field>
+          {r.inputMode === 'placa' ? (
+            <>
+              <Field label="Peças na placa" className="col-span-1">
+                <NumInput value={value.plate_pieces} onChange={set('plate_pieces')} suffix="un" placeholder="1" />
+              </Field>
+              <Field label="Imprimir a placa" className="col-span-1">
+                <NumInput value={value.plate_runs} onChange={set('plate_runs')} suffix="vez(es)" placeholder="1" />
+              </Field>
+            </>
+          ) : (
+            <Field label="Quantidade de peças" className="col-span-2 sm:col-span-1">
+              <NumInput value={value.quantity} onChange={set('quantity')} suffix="un" placeholder="1" />
+            </Field>
+          )}
         </div>
+
+        {/* resultado da divisão da placa */}
+        {r.inputMode === 'placa' && (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-sky-500/40 bg-sky-500/10 px-3 py-2.5 text-sm">
+            <span className="flex items-center gap-1.5 font-bold text-sky-300"><Equal size={15} /> Por peça:</span>
+            <span className="font-mono font-bold text-white">{number(r.weight, 2)} g</span>
+            <span className="font-mono font-bold text-white">{fmtTime(r.hours)}</span>
+            <span className="text-zinc-400">
+              • total do pedido: <b className="text-white">{r.qty} peça{r.qty > 1 ? 's' : ''}</b>
+              {r.plateRuns > 1 && <> ({r.platePieces} × {r.plateRuns} placas)</>}
+            </span>
+          </div>
+        )}
 
         {/* custos adicionais: cada um diz se vale por peça ou para o pedido todo */}
         <div className="space-y-4 rounded-xl border border-zinc-800 bg-zinc-950/60 p-3">
@@ -201,22 +267,43 @@ export default function Calculator({ value, onChange, onApply, applyLabel = 'Apl
 
         <div className="mt-auto pt-4">
           <div className="rounded-xl border-2 border-amber-400/70 bg-amber-400/10 p-4">
-            <div className="flex items-end justify-between gap-2">
-              <div>
-                <div className="text-xs font-bold uppercase tracking-wide text-amber-300">Preço sugerido de venda</div>
-                {r.qty > 1 && <div className="text-xs text-zinc-400">{money(r.unitPrice)} × {r.qty} un</div>}
+            <div className="text-xs font-bold uppercase tracking-wide text-amber-300">Preço sugerido de venda</div>
+            {r.qty > 1 ? (
+              // várias peças: destaque do preço de cada peça + total do pedido
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                <PriceBox
+                  title="Por peça"
+                  value={r.unitPrice}
+                  cost={r.withFailure}
+                  profit={r.profitAmount}
+                  highlight
+                />
+                <PriceBox
+                  title={`Total · ${r.qty} un`}
+                  value={r.total}
+                  cost={r.totalCost}
+                  profit={r.totalProfit}
+                />
               </div>
-              <div className="font-mono text-3xl font-black tabular-nums text-amber-300">{money(r.total)}</div>
-            </div>
-            <div className="mt-2 flex justify-between text-xs text-zinc-400">
-              <span>Custo total: <b className="text-zinc-200">{money(r.totalCost)}</b></span>
-              <span>Lucro: <b className="text-emerald-300">{money(r.totalProfit)}</b></span>
-            </div>
+            ) : (
+              <>
+                <div className="mt-1 text-right font-mono text-3xl font-black tabular-nums text-amber-300">{money(r.total)}</div>
+                <div className="mt-2 flex justify-between text-xs text-zinc-400">
+                  <span>Custo: <b className="text-zinc-200">{money(r.totalCost)}</b></span>
+                  <span>Lucro: <b className="text-emerald-300">{money(r.totalProfit)}</b></span>
+                </div>
+              </>
+            )}
           </div>
           {onApply && (
             <button type="button" className="btn btn-primary mt-3 w-full py-3 text-base" onClick={() => onApply(r)} disabled={!r.total}>
               <CheckCheck size={18} /> {applyLabel}
             </button>
+          )}
+          {onApply && r.qty > 1 && (
+            <div className="mt-1.5 text-center text-xs text-zinc-400">
+              O pedido recebe o <b className="text-zinc-200">total de {money(r.total)}</b> ({r.qty} × {money(r.unitPrice)})
+            </div>
           )}
           <div className="mt-2 flex items-center gap-1 text-[11px] text-zinc-500">
             <Clock size={11} /> Preço = custo c/ falha × (1 + % lucro) ÷ (1 − % taxa)

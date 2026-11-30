@@ -21,10 +21,10 @@ export default function CalculatorPage({ onCreateOrder }) {
 
   const copyQuote = async () => {
     const r = calculate(calc, settings, filaments);
-    const mins = Math.round(parseNum(calc.hours) * 60 + parseNum(calc.minutes));
+    const mins = Math.round(r.hours * 60); // por peça
     const text = [
       `Orçamento impressão 3D${title ? ` — ${title}` : ''}`,
-      `Material: ${r.filament?.name || '-'} • ${number(r.weight)}g • ${duration(mins) || '-'}`,
+      `Material: ${r.filament?.name || '-'} • ${number(r.weight)}g • ${duration(mins) || '-'} por peça`,
       r.qty > 1 ? `Quantidade: ${r.qty} un (${money(r.unitPrice)} cada)` : null,
       `Valor: ${money(r.total)}`,
     ].filter(Boolean).join('\n');
