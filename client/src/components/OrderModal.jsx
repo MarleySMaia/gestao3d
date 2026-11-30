@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Building2, Calculator as CalcIcon, ChevronDown, Save, Trash2, Wand2 } from 'lucide-react';
+import { Building2, Calculator as CalcIcon, ChevronDown, Save, Trash2, Truck, Wand2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { calculate, emptyCalc } from '../lib/calc';
 import { addDaysISO, money, parseNum, todayISO } from '../lib/format';
@@ -21,6 +21,7 @@ const toForm = (order, settings, filaments) => {
       client_id: null,
       calc: { ...base, ...(order?.calc || {}) },
       total_price: order?.total_price ? String(order.total_price.toFixed(2)).replace('.', ',') : '',
+      shipping: '',
       status: 'orcamento',
       payment_status: 'pendente',
       order_date: todayISO(),
@@ -35,6 +36,7 @@ const toForm = (order, settings, filaments) => {
     client_id: order.client_id,
     calc: { ...base, ...order.calc, filament_id: order.calc?.filament_id ?? order.filament_id ?? base.filament_id },
     total_price: String(Number(order.total_price).toFixed(2)).replace('.', ','),
+    shipping: order.shipping ? String(Number(order.shipping).toFixed(2)).replace('.', ',') : '',
     status: order.status,
     payment_status: order.payment_status,
     order_date: order.order_date,
@@ -111,6 +113,7 @@ export default function OrderModal({ open, order, onClose, onSaved, onDelete }) 
       print_minutes: Math.round(result.hours * 60),
       quantity: result.qty,
       total_price: parseNum(form.total_price),
+      shipping: internal ? 0 : parseNum(form.shipping),
       calc: c,
     };
     try {
@@ -127,6 +130,8 @@ export default function OrderModal({ open, order, onClose, onSaved, onDelete }) 
 
   const priceNum = parseNum(form.total_price);
   const diff = priceNum - result.total;
+  const shippingNum = internal ? 0 : parseNum(form.shipping);
+  const amountDue = priceNum + shippingNum; // valor final a pagar = pedido + frete
 
   return (
     <Modal
@@ -224,7 +229,8 @@ export default function OrderModal({ open, order, onClose, onSaved, onDelete }) 
         </div>
 
         {/* valor final */}
-        <div className="flex flex-col gap-3 rounded-xl border-2 border-zinc-700 bg-zinc-950 p-4 sm:flex-row sm:items-end">
+        <div className="rounded-xl border-2 border-zinc-700 bg-zinc-950 p-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
           <Field label={internal ? "Valor de referência p/ venda (editável)" : "Valor final do pedido (editável)"} className="sm:w-72">
             <NumInput value={form.total_price} onChange={(v) => set({ total_price: v })} prefix="R$"
               className="[&_input]:py-3 [&_input]:font-mono [&_input]:text-2xl [&_input]:font-black" placeholder="0,00" />
@@ -243,6 +249,25 @@ export default function OrderModal({ open, order, onClose, onSaved, onDelete }) 
                 {money(priceNum - result.totalCost - priceNum * (parseNum(form.calc.fee_pct) / 100))}</b></div>
             )}
           </div>
+        </div>
+
+        {/* frete + valor final a pagar (não se aplica a uso interno) */}
+        {!internal && (
+          <div className="mt-4 flex flex-col gap-3 border-t border-zinc-800 pt-4 sm:flex-row sm:items-end">
+            <Field label="Frete" hint="Repassado ao cliente; não entra no lucro" className="sm:w-72">
+              <NumInput value={form.shipping} onChange={(v) => set({ shipping: v })} prefix="R$" placeholder="0,00"
+                className="[&_input]:font-mono" />
+            </Field>
+            <div className="flex items-center gap-1.5 pb-2 text-sm text-zinc-400">
+              <Truck size={16} className="text-sky-400" />
+              {money(priceNum)} <span className="text-zinc-600">+</span> {money(shippingNum)} frete
+            </div>
+            <div className="rounded-xl border-2 border-amber-400/70 bg-amber-400/10 px-4 py-2.5 sm:ml-auto sm:text-right">
+              <div className="text-xs font-bold uppercase tracking-wide text-amber-300">Valor final a pagar</div>
+              <div className="font-mono text-3xl font-black tabular-nums text-amber-300">{money(amountDue)}</div>
+            </div>
+          </div>
+        )}
         </div>
       </form>
       <ImageLightbox src={zoom} onClose={() => setZoom(null)} />
