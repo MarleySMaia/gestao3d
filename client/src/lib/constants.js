@@ -20,3 +20,10 @@ export const CLIENT_TYPES = {
   interno: { label: 'Interno', cls: 'bg-indigo-500/25 text-indigo-200' },
   cliente: { label: 'Cliente', cls: 'bg-teal-500/20 text-teal-200' },
 };
+
+/** uso interno = produção própria (estoque, evento, revenda): sem orçamento e sem pagamento */
+export const isInternal = (clientType) => clientType === 'interno';
+
+/** status disponíveis conforme o tipo de cliente (mantém o atual, se for legado) */
+export const statusesFor = (clientType, current) =>
+  STATUSES.filter((s) => !(isInternal(clientType) && s.value === 'orcamento' && current !== 'orcamento'));

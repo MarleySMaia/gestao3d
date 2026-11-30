@@ -111,7 +111,10 @@ function normalizeOrder(body) {
     quantity: Math.max(1, Math.round(num(body.quantity, 1))),
     calc_json: JSON.stringify(body.calc || {}),
     total_price: round2(num(body.total_price)),
-    status: STATUSES.includes(body.status) ? body.status : 'orcamento',
+    // uso interno (produção própria) não tem orçamento
+    status: STATUSES.includes(body.status)
+      ? (client_type === 'interno' && body.status === 'orcamento' ? 'fila' : body.status)
+      : (client_type === 'interno' ? 'fila' : 'orcamento'),
     payment_status: PAYMENTS.includes(body.payment_status) ? body.payment_status : 'pendente',
     order_date: body.order_date || today(),
     due_date: body.due_date || null,
@@ -219,6 +222,7 @@ app.get('/api/orders/:id', wrap((req, res) => {
 
 app.post('/api/orders', wrap((req, res) => {
   const o = normalizeOrder(req.body);
+  if (o.client_type === 'interno') o.payment_status = 'pendente';
   const info = db.prepare(`
     INSERT INTO orders (title, client_type, client_id, filament_id, filament_label, weight_g, print_minutes, quantity,
       calc_json, total_price, status, payment_status, order_date, due_date, notes, image)
@@ -230,9 +234,11 @@ app.post('/api/orders', wrap((req, res) => {
 }));
 
 app.put('/api/orders/:id', wrap((req, res) => {
-  const prev = db.prepare('SELECT image FROM orders WHERE id = ?').get(req.params.id);
+  const prev = db.prepare('SELECT image, payment_status FROM orders WHERE id = ?').get(req.params.id);
   if (!prev) return res.status(404).json({ error: 'Pedido não encontrado' });
   const o = normalizeOrder(req.body);
+  // uso interno não controla pagamento: mantém o que já existia (se voltar a ser cliente, nada se perde)
+  if (o.client_type === 'interno') o.payment_status = prev.payment_status;
   db.prepare(`
     UPDATE orders SET title=@title, client_type=@client_type, client_id=@client_id, filament_id=@filament_id,
       filament_label=@filament_label, weight_g=@weight_g, print_minutes=@print_minutes, quantity=@quantity,
@@ -249,6 +255,11 @@ app.put('/api/orders/:id', wrap((req, res) => {
 // atualização rápida (status de produção / pagamento) direto na tabela
 app.patch('/api/orders/:id', wrap((req, res) => {
   const { status, payment_status } = req.body || {};
+  const cur = db.prepare('SELECT client_type FROM orders WHERE id = ?').get(req.params.id);
+  if (!cur) return res.status(404).json({ error: 'Pedido não encontrado' });
+  const internal = cur.client_type === 'interno';
+  if (internal && payment_status !== undefined) throw new Error('Uso interno não tem controle de pagamento');
+  if (internal && status === 'orcamento') throw new Error('Uso interno não tem status de orçamento');
   if (status !== undefined) {
     if (!STATUSES.includes(status)) throw new Error('Status inválido');
     db.prepare("UPDATE orders SET status = ?, updated_at = datetime('now','localtime') WHERE id = ?").run(status, req.params.id);
@@ -278,12 +289,12 @@ app.get('/api/summary', wrap((req, res) => {
     SELECT COALESCE(SUM(o.total_price - COALESCE((SELECT SUM(amount) FROM payments p WHERE p.order_id = o.id),0)),0) AS v,
            COUNT(*) AS n
     FROM orders o
-    WHERE o.status NOT IN ('cancelado','orcamento') AND o.payment_status <> 'pago'
+    WHERE o.status NOT IN ('cancelado','orcamento') AND o.payment_status <> 'pago' AND o.client_type <> 'interno'
   `).get();
   const paidMonth = db.prepare(`
     SELECT COALESCE(SUM(p.amount),0) AS v, COUNT(DISTINCT p.order_id) AS n
     FROM payments p JOIN orders o ON o.id = p.order_id
-    WHERE substr(p.paid_at,1,7) = ? AND o.status <> 'cancelado'
+    WHERE substr(p.paid_at,1,7) = ? AND o.status <> 'cancelado' AND o.client_type <> 'interno'
   `).get(month);
   const production = db.prepare(`SELECT COUNT(*) AS n FROM orders WHERE status IN ('fila','imprimindo','pos')`).get();
   const late = db.prepare(`
