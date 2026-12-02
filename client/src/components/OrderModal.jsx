@@ -8,9 +8,10 @@ import { useData } from '../lib/store';
 import Calculator from './Calculator';
 import ClientPicker from './ClientPicker';
 import ImageField from './ImageField';
-import { Field, ImageLightbox, Modal, NumInput, useToast } from './ui';
+import { Field, ImageLightbox, Modal, NumInput, Segmented, useToast } from './ui';
 
 const autoDueDate = () => addDaysISO(todayISO(), 3);
+const fmt2 = (n) => (Number.isFinite(n) && n ? n.toFixed(2).replace('.', ',') : '');
 
 const toForm = (order, settings, filaments) => {
   const base = emptyCalc(settings, filaments);
@@ -22,6 +23,8 @@ const toForm = (order, settings, filaments) => {
       calc: { ...base, ...(order?.calc || {}) },
       total_price: order?.total_price ? String(order.total_price.toFixed(2)).replace('.', ',') : '',
       shipping: '',
+      price_mode: 'total',
+      unit_price: '',
       status: 'orcamento',
       payment_status: 'pendente',
       order_date: todayISO(),
@@ -37,6 +40,9 @@ const toForm = (order, settings, filaments) => {
     calc: { ...base, ...order.calc, filament_id: order.calc?.filament_id ?? order.filament_id ?? base.filament_id },
     total_price: String(Number(order.total_price).toFixed(2)).replace('.', ','),
     shipping: order.shipping ? String(Number(order.shipping).toFixed(2)).replace('.', ',') : '',
+    // como o valor foi editado da última vez: total do pedido ou por peça
+    price_mode: order.calc?.price_mode === 'peca' ? 'peca' : 'total',
+    unit_price: fmt2(Number(order.total_price) / Math.max(1, Number(order.quantity) || 1)),
     status: order.status,
     payment_status: order.payment_status,
     order_date: order.order_date,
@@ -94,8 +100,27 @@ export default function OrderModal({ open, order, onClose, onSaved, onDelete }) 
   };
 
   const applyCalc = (r) => {
-    set({ total_price: r.total.toFixed(2).replace('.', ',') });
-    toast(`Valor ${money(r.total)} aplicado ao pedido`);
+    if (form.price_mode === 'peca') {
+      set({ unit_price: fmt2(r.unitPrice) });
+      toast(`Valor ${money(r.unitPrice)} por peça aplicado ao pedido`);
+    } else {
+      set({ total_price: fmt2(r.total) });
+      toast(`Valor ${money(r.total)} aplicado ao pedido`);
+    }
+  };
+
+  // alterna entre editar o total do pedido ou o valor de cada peça (converte o valor atual)
+  const switchPriceMode = (mode) => {
+    if (mode === form.price_mode) return;
+    if (mode === 'peca') {
+      const unit = Math.round((priceNum / qty) * 100) / 100;
+      set({ price_mode: 'peca', unit_price: fmt2(unit) });
+      // o preço da peça tem centavos inteiros: avisa se o total mudar com o arredondamento
+      const newTotal = Math.round(unit * qty * 100) / 100;
+      if (priceNum > 0 && Math.abs(newTotal - priceNum) >= 0.01) {
+        toast(`Total ajustado de ${money(priceNum)} para ${money(newTotal)} (${qty} × ${money(unit)})`);
+      }
+    } else set({ price_mode: 'total', total_price: fmt2(priceNum) });
   };
 
   const save = async (e) => {
@@ -112,9 +137,9 @@ export default function OrderModal({ open, order, onClose, onSaved, onDelete }) 
       weight_g: Math.round(result.weight * 100) / 100,
       print_minutes: Math.round(result.hours * 60),
       quantity: result.qty,
-      total_price: parseNum(form.total_price),
+      total_price: priceNum, // sempre o total (no modo por peça = valor da peça × quantidade)
       shipping: internal ? 0 : parseNum(form.shipping),
-      calc: c,
+      calc: { ...c, price_mode: form.price_mode },
     };
     try {
       const saved = isEdit ? await api.put(`/api/orders/${order.id}`, payload) : await api.post('/api/orders', payload);
@@ -128,8 +153,17 @@ export default function OrderModal({ open, order, onClose, onSaved, onDelete }) 
     }
   };
 
-  const priceNum = parseNum(form.total_price);
-  const diff = priceNum - result.total;
+  const qty = result.qty;
+  const perPiece = form.price_mode === 'peca';
+  // valor total do pedido (sem frete), qualquer que seja o modo de edição
+  const priceNum = perPiece ? Math.round(parseNum(form.unit_price) * qty * 100) / 100 : parseNum(form.total_price);
+  const unitNum = perPiece ? parseNum(form.unit_price) : priceNum / qty;
+  // sugerido no modo atual: por peça o preço é arredondado em centavos e multiplicado
+  // (evita "acréscimo de R$ 0,02" logo após usar o sugerido)
+  const suggestedUnit = Math.round(result.unitPrice * 100) / 100;
+  const suggestedTotal = perPiece ? Math.round(suggestedUnit * qty * 100) / 100 : Math.round(result.total * 100) / 100;
+  const diff = Math.round((priceNum - suggestedTotal) * 100) / 100;
+  const profit = priceNum - result.totalCost - priceNum * (parseNum(form.calc.fee_pct) / 100);
   const shippingNum = internal ? 0 : parseNum(form.shipping);
   const amountDue = priceNum + shippingNum; // valor final a pagar = pedido + frete
 
@@ -228,46 +262,105 @@ export default function OrderModal({ open, order, onClose, onSaved, onDelete }) 
           )}
         </div>
 
-        {/* valor final */}
-        <div className="rounded-xl border-2 border-zinc-700 bg-zinc-950 p-4">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-          <Field label={internal ? "Valor de referência p/ venda (editável)" : "Valor final do pedido (editável)"} className="sm:w-72">
-            <NumInput value={form.total_price} onChange={(v) => set({ total_price: v })} prefix="R$"
-              className="[&_input]:py-3 [&_input]:font-mono [&_input]:text-2xl [&_input]:font-black" placeholder="0,00" />
-          </Field>
-          <button type="button" className="btn btn-ghost py-3" onClick={() => applyCalc(result)} disabled={!result.total}>
-            <Wand2 size={16} /> Usar sugerido ({money(result.total)})
-          </button>
-          <div className="text-sm text-zinc-400 sm:ml-auto sm:text-right">
-            {priceNum > 0 && result.total > 0 && Math.abs(diff) >= 0.01 && (
-              <div className={diff < 0 ? 'text-amber-300' : 'text-emerald-300'}>
-                {diff < 0 ? 'Desconto de ' : 'Acréscimo de '}{money(Math.abs(diff))} sobre o sugerido
+        {/* valor do pedido */}
+        <div className="rounded-xl border-2 border-zinc-700 bg-zinc-950">
+          {/* cabeçalho: título + modo de edição */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 px-4 py-3">
+            <span className="text-sm font-bold text-white">{internal ? 'Valor de referência p/ venda' : 'Valor do pedido'}</span>
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-zinc-500">Editar por</span>
+              <Segmented
+                nowrap
+                size="sm"
+                value={form.price_mode}
+                onChange={switchPriceMode}
+                options={[{ value: 'total', label: 'Valor total' }, { value: 'peca', label: 'Valor por peça' }]}
+              />
+            </div>
+          </div>
+
+          <div className="space-y-3 p-4">
+            {/* 3 blocos do mesmo tamanho: editável | calculado | sugerido */}
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="flex flex-col rounded-lg border-2 border-amber-400/60 bg-zinc-900 p-3">
+                <span className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-amber-300">
+                  {perPiece ? 'Valor de cada peça' : `Valor total${qty > 1 ? ` · ${qty} peças` : ''}`}
+                </span>
+                <NumInput
+                  value={perPiece ? form.unit_price : form.total_price}
+                  onChange={(v) => set(perPiece ? { unit_price: v } : { total_price: v })}
+                  prefix="R$"
+                  className="[&_input]:font-mono [&_input]:text-xl [&_input]:font-black"
+                  placeholder="0,00"
+                />
+              </div>
+
+              <div className="flex flex-col rounded-lg border border-zinc-700 bg-zinc-900 p-3">
+                <span className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-zinc-400">
+                  {perPiece ? `Total · ${qty} peça${qty > 1 ? 's' : ''}` : 'Por peça'}
+                </span>
+                <span className="font-mono text-xl font-black tabular-nums text-white">{money(perPiece ? priceNum : unitNum)}</span>
+                <span className="mt-auto pt-1 text-[11px] text-zinc-500">
+                  {perPiece ? `${qty} × ${money(unitNum)}` : `${money(priceNum)} ÷ ${qty}`}
+                </span>
+              </div>
+
+              <div className="flex flex-col rounded-lg border border-zinc-700 bg-zinc-900 p-3">
+                <span className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-zinc-400">Sugerido</span>
+                <span className="font-mono text-xl font-black tabular-nums text-zinc-300">
+                  {money(perPiece ? suggestedUnit : result.total)}
+                  {perPiece && <span className="text-sm font-semibold text-zinc-500">/peça</span>}
+                </span>
+                <button type="button" onClick={() => applyCalc(result)} disabled={!result.total}
+                  className="mt-auto flex items-center gap-1.5 pt-1 text-xs font-bold text-amber-300 hover:underline disabled:opacity-40 disabled:no-underline">
+                  <Wand2 size={13} /> Usar sugerido
+                </button>
+              </div>
+            </div>
+
+            {/* indicadores em uma linha */}
+            {priceNum > 0 && (result.total > 0 || result.totalCost > 0) && (
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                {result.total > 0 && Math.abs(diff) >= 0.01 && (
+                  <span className={`rounded-md px-2 py-1 font-semibold ${diff < 0 ? 'bg-amber-500/15 text-amber-300' : 'bg-emerald-500/15 text-emerald-300'}`}>
+                    {diff < 0 ? 'Desconto' : 'Acréscimo'} de {money(Math.abs(diff))} sobre o sugerido
+                    {qty > 1 && ` (${money(Math.abs(diff / qty))}/peça)`}
+                  </span>
+                )}
+                {result.total > 0 && Math.abs(diff) < 0.01 && (
+                  <span className="rounded-md bg-zinc-800 px-2 py-1 font-semibold text-zinc-300">Igual ao sugerido</span>
+                )}
+                {result.totalCost > 0 && (
+                  <span className={`rounded-md px-2 py-1 font-semibold ${profit >= 0 ? 'bg-emerald-500/15 text-emerald-300' : 'bg-red-500/15 text-red-300'}`}>
+                    Lucro estimado: {money(profit)}
+                  </span>
+                )}
               </div>
             )}
-            {priceNum > 0 && result.totalCost > 0 && (
-              <div>Lucro estimado: <b className={priceNum - result.totalCost >= 0 ? 'text-emerald-300' : 'text-red-400'}>
-                {money(priceNum - result.totalCost - priceNum * (parseNum(form.calc.fee_pct) / 100))}</b></div>
-            )}
           </div>
-        </div>
 
-        {/* frete + valor final a pagar (não se aplica a uso interno) */}
-        {!internal && (
-          <div className="mt-4 flex flex-col gap-3 border-t border-zinc-800 pt-4 sm:flex-row sm:items-end">
-            <Field label="Frete" hint="Repassado ao cliente; não entra no lucro" className="sm:w-72">
-              <NumInput value={form.shipping} onChange={(v) => set({ shipping: v })} prefix="R$" placeholder="0,00"
-                className="[&_input]:font-mono" />
-            </Field>
-            <div className="flex items-center gap-1.5 pb-2 text-sm text-zinc-400">
-              <Truck size={16} className="text-sky-400" />
-              {money(priceNum)} <span className="text-zinc-600">+</span> {money(shippingNum)} frete
+          {/* frete + valor final a pagar (não se aplica a uso interno) */}
+          {!internal && (
+            <div className="grid gap-3 border-t border-zinc-800 p-4 sm:grid-cols-[1fr_auto] sm:items-center">
+              <Field label="Frete" hint="Repassado ao cliente; não entra no lucro" className="sm:max-w-xs">
+                <NumInput value={form.shipping} onChange={(v) => set({ shipping: v })} prefix="R$" placeholder="0,00"
+                  className="[&_input]:font-mono" />
+              </Field>
+              <div className="rounded-xl border-2 border-amber-400/70 bg-amber-400/10 px-4 py-3 sm:min-w-64">
+                <div className="flex justify-between gap-6 text-xs text-zinc-400">
+                  <span>Pedido</span><span className="font-mono">{money(priceNum)}</span>
+                </div>
+                <div className="flex justify-between gap-6 text-xs text-zinc-400">
+                  <span className="flex items-center gap-1"><Truck size={12} className="text-sky-400" /> Frete</span>
+                  <span className="font-mono">{money(shippingNum)}</span>
+                </div>
+                <div className="mt-1.5 flex items-end justify-between gap-6 border-t border-amber-400/30 pt-1.5">
+                  <span className="text-xs font-bold uppercase tracking-wide text-amber-300">A pagar</span>
+                  <span className="font-mono text-2xl font-black tabular-nums text-amber-300">{money(amountDue)}</span>
+                </div>
+              </div>
             </div>
-            <div className="rounded-xl border-2 border-amber-400/70 bg-amber-400/10 px-4 py-2.5 sm:ml-auto sm:text-right">
-              <div className="text-xs font-bold uppercase tracking-wide text-amber-300">Valor final a pagar</div>
-              <div className="font-mono text-3xl font-black tabular-nums text-amber-300">{money(amountDue)}</div>
-            </div>
-          </div>
-        )}
+          )}
         </div>
       </form>
       <ImageLightbox src={zoom} onClose={() => setZoom(null)} />
