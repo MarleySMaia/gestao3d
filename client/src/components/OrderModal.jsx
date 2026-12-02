@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Building2, Calculator as CalcIcon, ChevronDown, Save, Trash2, Truck, Wand2 } from 'lucide-react';
+import { Building2, Calculator as CalcIcon, Check, ChevronDown, Save, Trash2, Truck, Wand2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { calculate, emptyCalc } from '../lib/calc';
 import { addDaysISO, money, parseNum, todayISO } from '../lib/format';
@@ -59,6 +59,8 @@ export default function OrderModal({ open, order, onClose, onSaved, onDelete }) 
   const [showCalc, setShowCalc] = useState(true);
   const [saving, setSaving] = useState(false);
   const [zoom, setZoom] = useState(null);
+  // pedido novo sem valor: o preço acompanha o sugerido até você editar o campo
+  const [priceAuto, setPriceAuto] = useState(false);
   const uploads = useRef(new Set());
   const isEdit = !!order?.id;
 
@@ -66,6 +68,7 @@ export default function OrderModal({ open, order, onClose, onSaved, onDelete }) 
     if (open) {
       setForm(toForm(order, settings, filaments));
       setShowCalc(!order?.id || !!order?.calc?.weight_g);
+      setPriceAuto(!order?.id && !order?.total_price);
       uploads.current = new Set();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -99,6 +102,19 @@ export default function OrderModal({ open, order, onClose, onSaved, onDelete }) 
     onClose();
   };
 
+  // enquanto estiver no automático, o valor do pedido segue o sugerido da calculadora
+  useEffect(() => {
+    if (!open || !priceAuto || !(result.total > 0)) return;
+    if (form.price_mode === 'peca') {
+      const v = fmt2(result.unitPrice);
+      if (v !== form.unit_price) set({ unit_price: v });
+    } else {
+      const v = fmt2(result.total);
+      if (v !== form.total_price) set({ total_price: v });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, priceAuto, result.total, result.unitPrice, form.price_mode]);
+
   const applyCalc = (r) => {
     if (form.price_mode === 'peca') {
       set({ unit_price: fmt2(r.unitPrice) });
@@ -117,7 +133,7 @@ export default function OrderModal({ open, order, onClose, onSaved, onDelete }) 
       set({ price_mode: 'peca', unit_price: fmt2(unit) });
       // o preço da peça tem centavos inteiros: avisa se o total mudar com o arredondamento
       const newTotal = Math.round(unit * qty * 100) / 100;
-      if (priceNum > 0 && Math.abs(newTotal - priceNum) >= 0.01) {
+      if (!priceAuto && priceNum > 0 && Math.abs(newTotal - priceNum) >= 0.01) {
         toast(`Total ajustado de ${money(priceNum)} para ${money(newTotal)} (${qty} × ${money(unit)})`);
       }
     } else set({ price_mode: 'total', total_price: fmt2(priceNum) });
@@ -280,57 +296,58 @@ export default function OrderModal({ open, order, onClose, onSaved, onDelete }) 
           </div>
 
           <div className="space-y-3 p-4">
-            {/* 3 blocos do mesmo tamanho: editável | calculado | sugerido */}
-            <div className="grid gap-3 sm:grid-cols-3">
+            {/* 2 blocos: valor editável | valor calculado */}
+            <div className="grid gap-3 sm:grid-cols-2">
               <div className="flex flex-col rounded-lg border-2 border-amber-400/60 bg-zinc-900 p-3">
                 <span className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-amber-300">
                   {perPiece ? 'Valor de cada peça' : `Valor total${qty > 1 ? ` · ${qty} peças` : ''}`}
                 </span>
                 <NumInput
                   value={perPiece ? form.unit_price : form.total_price}
-                  onChange={(v) => set(perPiece ? { unit_price: v } : { total_price: v })}
+                  onChange={(v) => { setPriceAuto(false); set(perPiece ? { unit_price: v } : { total_price: v }); }}
                   prefix="R$"
-                  className="[&_input]:font-mono [&_input]:text-xl [&_input]:font-black"
+                  className="[&_input]:font-mono [&_input]:text-2xl [&_input]:font-black"
                   placeholder="0,00"
                 />
+                {priceAuto && priceNum > 0 && (
+                  <span className="mt-1.5 text-[11px] text-zinc-500">Preenchido com o sugerido · edite se quiser</span>
+                )}
               </div>
 
               <div className="flex flex-col rounded-lg border border-zinc-700 bg-zinc-900 p-3">
                 <span className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-zinc-400">
                   {perPiece ? `Total · ${qty} peça${qty > 1 ? 's' : ''}` : 'Por peça'}
                 </span>
-                <span className="font-mono text-xl font-black tabular-nums text-white">{money(perPiece ? priceNum : unitNum)}</span>
+                <span className="font-mono text-2xl font-black tabular-nums text-white">{money(perPiece ? priceNum : unitNum)}</span>
                 <span className="mt-auto pt-1 text-[11px] text-zinc-500">
                   {perPiece ? `${qty} × ${money(unitNum)}` : `${money(priceNum)} ÷ ${qty}`}
                 </span>
               </div>
-
-              <div className="flex flex-col rounded-lg border border-zinc-700 bg-zinc-900 p-3">
-                <span className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-zinc-400">Sugerido</span>
-                <span className="font-mono text-xl font-black tabular-nums text-zinc-300">
-                  {money(perPiece ? suggestedUnit : result.total)}
-                  {perPiece && <span className="text-sm font-semibold text-zinc-500">/peça</span>}
-                </span>
-                <button type="button" onClick={() => applyCalc(result)} disabled={!result.total}
-                  className="mt-auto flex items-center gap-1.5 pt-1 text-xs font-bold text-amber-300 hover:underline disabled:opacity-40 disabled:no-underline">
-                  <Wand2 size={13} /> Usar sugerido
-                </button>
-              </div>
             </div>
 
-            {/* indicadores em uma linha */}
-            {priceNum > 0 && (result.total > 0 || result.totalCost > 0) && (
+            {/* linha discreta: sugerido (com atalho) + desconto/acréscimo + lucro */}
+            {(result.total > 0 || (priceNum > 0 && result.totalCost > 0)) && (
               <div className="flex flex-wrap items-center gap-2 text-xs">
-                {result.total > 0 && Math.abs(diff) >= 0.01 && (
+                {result.total > 0 && (Math.abs(diff) < 0.01 && priceNum > 0 ? (
+                  <span className="flex items-center gap-1 rounded-md bg-zinc-800 px-2 py-1 font-semibold text-zinc-300">
+                    <Check size={12} /> Valor sugerido
+                  </span>
+                ) : (
+                  <span className="flex items-center gap-1.5 rounded-md border border-zinc-700 px-2 py-0.5 text-zinc-400">
+                    Sugerido {money(perPiece ? suggestedUnit : result.total)}{perPiece ? '/peça' : ''}
+                    <button type="button" onClick={() => { setPriceAuto(false); applyCalc(result); }}
+                      className="flex items-center gap-1 rounded px-1.5 py-0.5 font-bold text-amber-300 hover:bg-amber-400/10">
+                      <Wand2 size={12} /> Usar
+                    </button>
+                  </span>
+                ))}
+                {result.total > 0 && priceNum > 0 && Math.abs(diff) >= 0.01 && (
                   <span className={`rounded-md px-2 py-1 font-semibold ${diff < 0 ? 'bg-amber-500/15 text-amber-300' : 'bg-emerald-500/15 text-emerald-300'}`}>
-                    {diff < 0 ? 'Desconto' : 'Acréscimo'} de {money(Math.abs(diff))} sobre o sugerido
+                    {diff < 0 ? 'Desconto' : 'Acréscimo'} de {money(Math.abs(diff))}
                     {qty > 1 && ` (${money(Math.abs(diff / qty))}/peça)`}
                   </span>
                 )}
-                {result.total > 0 && Math.abs(diff) < 0.01 && (
-                  <span className="rounded-md bg-zinc-800 px-2 py-1 font-semibold text-zinc-300">Igual ao sugerido</span>
-                )}
-                {result.totalCost > 0 && (
+                {priceNum > 0 && result.totalCost > 0 && (
                   <span className={`rounded-md px-2 py-1 font-semibold ${profit >= 0 ? 'bg-emerald-500/15 text-emerald-300' : 'bg-red-500/15 text-red-300'}`}>
                     Lucro estimado: {money(profit)}
                   </span>
