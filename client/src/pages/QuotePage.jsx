@@ -33,8 +33,14 @@ export default function QuotePage({ id }) {
   const unit = subtotal / qty;
   const shipping = Number(order.shipping) || 0;
   const total = subtotal + shipping; // à vista (Pix / dinheiro)
-  const cardFee = Math.min(Math.max(Number(s.card_fee_pct) || 0, 0), 99);
-  const cardTotal = Math.round((total / (1 - cardFee / 100)) * 100) / 100; // você recebe o mesmo valor
+  // cartão: o valor cobrado embute a taxa, para você receber o mesmo que à vista
+  const withFee = (fee) => Math.round((total / (1 - fee / 100)) * 100) / 100;
+  const clampFee = (v) => Math.min(Math.max(Number(v) || 0, 0), 99);
+  const cardFee = clampFee(s.card_fee_pct);
+  const cardTotal = withFee(cardFee); // crédito 1x
+  const card2Fee = clampFee(s.card_fee_2x_pct);
+  const installment2 = Math.round((withFee(card2Fee) / 2) * 100) / 100; // cada parcela (2x)
+  const card2Total = Math.round(installment2 * 2 * 100) / 100;
   const issued = todayISO();
   const validDays = Math.max(0, Math.round(Number(s.quote_validity_days) || 0));
   const validUntil = validDays ? addDaysISO(issued, validDays) : null;
@@ -52,7 +58,8 @@ export default function QuotePage({ id }) {
       shipping > 0 ? `Frete: ${money(shipping)}` : null,
       '',
       `*À vista (Pix/dinheiro): ${money(total)}*`,
-      `No cartão: ${money(cardTotal)}`,
+      `Cartão 1x: ${money(cardTotal)}`,
+      `Cartão 2x: 2 × ${money(installment2)} (total ${money(card2Total)})`,
       validUntil ? `\nVálido até ${dateBR(validUntil)}` : null,
     ].filter((l) => l !== null);
     try {
@@ -151,15 +158,24 @@ export default function QuotePage({ id }) {
         </div>
 
         {/* formas de pagamento */}
-        <section className="mt-6 grid gap-3 sm:grid-cols-2 print:grid-cols-2">
+        <section className="mt-6 grid gap-3 sm:grid-cols-3 print:grid-cols-3">
           <div className="rounded-xl border-2 border-[#16a34a] bg-[#f0fdf4] p-4">
             <div className="text-xs font-bold uppercase tracking-wide text-[#15803d]">À vista · Pix ou dinheiro</div>
-            <div className="mt-1 font-mono text-3xl font-black text-[#14532d]">{money(total)}</div>
+            <div className="mt-1 font-mono text-2xl font-black text-[#14532d]">{money(total)}</div>
           </div>
           <div className="rounded-xl border-2 border-[#d4d4d8] bg-[#fafafa] p-4">
-            <div className="text-xs font-bold uppercase tracking-wide text-[#52525b]">No cartão</div>
-            <div className="mt-1 font-mono text-3xl font-black text-[#27272a]">{money(cardTotal)}</div>
+            <div className="text-xs font-bold uppercase tracking-wide text-[#52525b]">Cartão de crédito 1x</div>
+            <div className="mt-1 font-mono text-2xl font-black text-[#27272a]">{money(cardTotal)}</div>
             {cardFee > 0 && <div className="text-xs text-[#71717a]">Inclui taxa da maquininha ({number(cardFee)}%)</div>}
+          </div>
+          <div className="rounded-xl border-2 border-[#d4d4d8] bg-[#fafafa] p-4">
+            <div className="text-xs font-bold uppercase tracking-wide text-[#52525b]">Cartão de crédito 2x</div>
+            <div className="mt-1 font-mono text-2xl font-black text-[#27272a]">
+              <span className="text-base font-bold text-[#52525b]">2 × </span>{money(installment2)}
+            </div>
+            <div className="text-xs text-[#71717a]">
+              Total {money(card2Total)}{card2Fee > 0 && ` · taxa ${number(card2Fee)}% inclusa`}
+            </div>
           </div>
         </section>
 
