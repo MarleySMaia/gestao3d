@@ -9,6 +9,8 @@ npm install      # só na primeira vez
 npm run dev      # API (porta 3001) + interface (http://localhost:5180)
 ```
 
+Se a porta 3001 já estiver em uso por outro programa, rode com outra porta para a API: `API_PORT=3002 npm run dev` (no PowerShell: `$env:API_PORT=3002; npm run dev`).
+
 `npm start` gera o build do front e serve tudo direto pelo backend em http://localhost:3001.
 
 ## Docker / Dockhand

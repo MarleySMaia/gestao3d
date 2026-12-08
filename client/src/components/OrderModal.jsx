@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Building2, Calculator as CalcIcon, Check, ChevronDown, Save, Trash2, Truck, Wand2 } from 'lucide-react';
+import { Building2, Calculator as CalcIcon, Check, ChevronDown, FileText, Save, Trash2, Truck, Wand2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { calculate, emptyCalc } from '../lib/calc';
 import { addDaysISO, money, parseNum, todayISO } from '../lib/format';
@@ -196,6 +196,12 @@ export default function OrderModal({ open, order, onClose, onSaved, onDelete }) 
             <button type="button" className="btn btn-danger mr-auto" onClick={() => onDelete(order)}>
               <Trash2 size={16} /> Excluir
             </button>
+          )}
+          {isEdit && !internal && (
+            <a href={`#orcamento/${order.id}`} target="_blank" rel="noreferrer" className="btn btn-ghost"
+              title="Abre o orçamento do pedido salvo (salve antes as alterações)">
+              <FileText size={16} /> Orçamento
+            </a>
           )}
           <button type="button" className="btn btn-ghost" onClick={close}>Cancelar</button>
           <button type="button" className="btn btn-primary px-6" onClick={save} disabled={saving}>

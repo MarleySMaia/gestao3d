@@ -1,11 +1,14 @@
-import { useEffect, useState } from 'react';
-import { Check, Pencil, Plus, Save, Settings2, Disc3, Trash2, X, Zap, BadgePercent } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Check, Pencil, Plus, Save, Settings2, Disc3, Trash2, X, Zap, BadgePercent, FileText } from 'lucide-react';
 import { api } from '../lib/api';
 import { money, parseNum } from '../lib/format';
 import { useData } from '../lib/store';
-import { Field, NumInput, useToast } from '../components/ui';
+import { Field, ImageLightbox, NumInput, useToast } from '../components/ui';
+import ImageField from '../components/ImageField';
 
 const toStr = (v) => String(v ?? '').replace('.', ',');
+// configurações de texto (não passam pela conversão numérica)
+const TEXT_KEYS = ['company_name', 'company_phone', 'company_site', 'company_logo', 'quote_note'];
 
 function FilamentRow({ f, onSaved, onDelete }) {
   const [edit, setEdit] = useState(!f.id);
@@ -69,7 +72,7 @@ const FIELDS = {
   pricing: [
     { key: 'failure_pct', label: 'Taxa padrão de falha / perda', suffix: '%', hint: 'Impressões perdidas, purga, suportes' },
     { key: 'profit_pct', label: 'Margem de lucro padrão', suffix: '%', hint: '100% = dobro do custo' },
-    { key: 'fee_pct', label: 'Taxa maquininha / marketplace', suffix: '%', hint: 'Ex.: Shopee ~ 20%, cartão ~ 4%' },
+    { key: 'fee_pct', label: 'Taxa embutida no preço (marketplace)', suffix: '%', hint: 'Entra no preço sugerido. Ex.: Shopee ~ 20%' },
     { key: 'deposit_pct', label: 'Percentual do sinal', suffix: '%', hint: 'Valor considerado recebido em “Sinal”' },
   ],
 };
@@ -80,17 +83,26 @@ export default function SettingsPage() {
   const [form, setForm] = useState({});
   const [adding, setAdding] = useState(false);
   const [dirty, setDirty] = useState(false);
+  const [zoom, setZoom] = useState(null);
+  const logoUploads = useRef(new Set());
 
   useEffect(() => {
-    if (settings) setForm(Object.fromEntries(Object.entries(settings).map(([k, v]) => [k, toStr(v)])));
+    if (settings) {
+      setForm(Object.fromEntries(Object.entries(settings).map(([k, v]) => [k, TEXT_KEYS.includes(k) ? (v ?? '') : toStr(v)])));
+    }
   }, [settings]);
+
+  const setField = (k, v) => { setForm((f) => ({ ...f, [k]: v })); setDirty(true); };
 
   const saveSettings = async () => {
     try {
-      const body = Object.fromEntries(Object.entries(form).map(([k, v]) => [k, parseNum(v)]));
+      const body = Object.fromEntries(Object.entries(form).map(([k, v]) => [k, TEXT_KEYS.includes(k) ? v : parseNum(v)]));
       const s = await api.put('/api/settings', body);
       setSettings(s);
       setDirty(false);
+      // logos enviadas e descartadas antes de salvar
+      for (const f of logoUploads.current) if (f !== s.company_logo) api.del(`/api/upload/${f}`).catch(() => {});
+      logoUploads.current = new Set();
       toast('Configurações salvas');
     } catch (e) {
       toast(e.message, 'error');
@@ -111,7 +123,7 @@ export default function SettingsPage() {
   const renderFields = (list) =>
     list.map((f) => (
       <Field key={f.key} label={f.label} hint={f.hint}>
-        <NumInput prefix={f.prefix} suffix={f.suffix} value={form[f.key]} onChange={(v) => { setForm({ ...form, [f.key]: v }); setDirty(true); }} />
+        <NumInput prefix={f.prefix} suffix={f.suffix} value={form[f.key]} onChange={(v) => setField(f.key, v)} />
       </Field>
     ));
 
@@ -159,6 +171,45 @@ export default function SettingsPage() {
           <div className="grid gap-4 sm:grid-cols-2">{renderFields(FIELDS.pricing)}</div>
         </section>
       </div>
+
+      {/* orçamento para o cliente: marca, contato e pagamento */}
+      <section className="card p-4">
+        <h2 className="mb-1 flex items-center gap-2 font-bold text-white"><FileText size={18} className="text-amber-400" /> Orçamento para o cliente</h2>
+        <p className="mb-4 text-sm text-zinc-400">Aparece no orçamento gerado a partir de cada pedido.</p>
+        <div className="grid gap-5 md:grid-cols-[240px_1fr]">
+          <div>
+            <span className="label">Logomarca</span>
+            <ImageField
+              image={form.company_logo || null}
+              onChange={(f) => setField('company_logo', f || '')}
+              onUploaded={(f) => logoUploads.current.add(f)}
+              onZoom={setZoom}
+            />
+            <span className="mt-1 block text-xs text-zinc-500">PNG com fundo transparente fica melhor.</span>
+          </div>
+          <div className="grid content-start gap-4 sm:grid-cols-2">
+            <Field label="Nome da empresa" className="sm:col-span-2">
+              <input className="input" placeholder="Ex.: Studio 3D Maker" value={form.company_name || ''} onChange={(e) => setField('company_name', e.target.value)} />
+            </Field>
+            <Field label="WhatsApp / Telefone">
+              <input className="input" placeholder="(11) 99999-9999" value={form.company_phone || ''} onChange={(e) => setField('company_phone', e.target.value)} />
+            </Field>
+            <Field label="Instagram / site / e-mail">
+              <input className="input" placeholder="@seuperfil" value={form.company_site || ''} onChange={(e) => setField('company_site', e.target.value)} />
+            </Field>
+            <Field label="Taxa da maquininha (cartão)" hint="Valor no cartão = à vista ÷ (1 − taxa), para você receber o mesmo">
+              <NumInput suffix="%" value={form.card_fee_pct} onChange={(v) => setField('card_fee_pct', v)} />
+            </Field>
+            <Field label="Validade do orçamento">
+              <NumInput suffix="dias" value={form.quote_validity_days} onChange={(v) => setField('quote_validity_days', v)} />
+            </Field>
+            <Field label="Observação no rodapé do orçamento" className="sm:col-span-2">
+              <textarea className="input" rows={2} value={form.quote_note || ''} onChange={(e) => setField('quote_note', e.target.value)} />
+            </Field>
+          </div>
+        </div>
+      </section>
+      <ImageLightbox src={zoom} onClose={() => setZoom(null)} />
 
       <div className={`sticky bottom-[calc(5rem+env(safe-area-inset-bottom))] flex justify-end md:bottom-4 transition ${dirty ? 'opacity-100' : 'pointer-events-none opacity-0'}`}>
         <button className="btn btn-primary w-full px-6 py-3 text-base shadow-2xl shadow-amber-500/20 md:w-auto" onClick={saveSettings}>
