@@ -84,6 +84,7 @@ export const DEFAULT_SETTINGS = {
   deposit_pct: 50,           // % do sinal
   card_fee_pct: 5,           // % taxa da maquininha no crédito 1x (orçamento)
   card_fee_2x_pct: 7,        // % taxa da maquininha no crédito parcelado em 2x (orçamento)
+  quote_show_fee_details: 1, // 1 = mostra no orçamento o % da taxa e o total do 2x; 0 = oculta
   quote_validity_days: 7,    // validade do orçamento (dias)
 };
 

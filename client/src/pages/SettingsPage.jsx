@@ -203,6 +203,21 @@ export default function SettingsPage() {
             <Field label="Taxa do cartão — parcelado 2x" hint="Taxa total da maquininha para vender em 2 parcelas">
               <NumInput suffix="%" value={form.card_fee_2x_pct} onChange={(v) => setField('card_fee_2x_pct', v)} />
             </Field>
+            <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-zinc-700 bg-zinc-950 p-3 sm:col-span-2">
+              <input
+                type="checkbox"
+                className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-amber-400"
+                checked={String(form.quote_show_fee_details ?? '1') !== '0'}
+                onChange={(e) => setField('quote_show_fee_details', e.target.checked ? '1' : '0')}
+              />
+              <span>
+                <span className="block text-sm font-semibold text-zinc-100">Mostrar detalhes das taxas no orçamento</span>
+                <span className="block text-xs text-zinc-500">
+                  Exibe abaixo dos valores no cartão o percentual da taxa da maquininha e o total do parcelado em 2x.
+                  Desmarcado, o cliente vê só os valores.
+                </span>
+              </span>
+            </label>
             <Field label="Validade do orçamento">
               <NumInput suffix="dias" value={form.quote_validity_days} onChange={(v) => setField('quote_validity_days', v)} />
             </Field>

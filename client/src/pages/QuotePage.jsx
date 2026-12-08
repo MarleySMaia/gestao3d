@@ -41,6 +41,8 @@ export default function QuotePage({ id }) {
   const card2Fee = clampFee(s.card_fee_2x_pct);
   const installment2 = Math.round((withFee(card2Fee) / 2) * 100) / 100; // cada parcela (2x)
   const card2Total = Math.round(installment2 * 2 * 100) / 100;
+  // detalhes das taxas (percentual e total do 2x) podem ser ocultados nas configurações
+  const showFeeDetails = Number(s.quote_show_fee_details ?? 1) !== 0;
   const issued = todayISO();
   const validDays = Math.max(0, Math.round(Number(s.quote_validity_days) || 0));
   const validUntil = validDays ? addDaysISO(issued, validDays) : null;
@@ -59,7 +61,7 @@ export default function QuotePage({ id }) {
       '',
       `*À vista (Pix/dinheiro): ${money(total)}*`,
       `Cartão 1x: ${money(cardTotal)}`,
-      `Cartão 2x: 2 × ${money(installment2)} (total ${money(card2Total)})`,
+      `Cartão 2x: 2 × ${money(installment2)}${showFeeDetails ? ` (total ${money(card2Total)})` : ''}`,
       validUntil ? `\nVálido até ${dateBR(validUntil)}` : null,
     ].filter((l) => l !== null);
     try {
@@ -166,16 +168,18 @@ export default function QuotePage({ id }) {
           <div className="rounded-xl border-2 border-[#d4d4d8] bg-[#fafafa] p-4">
             <div className="text-xs font-bold uppercase tracking-wide text-[#52525b]">Cartão de crédito 1x</div>
             <div className="mt-1 font-mono text-2xl font-black text-[#27272a]">{money(cardTotal)}</div>
-            {cardFee > 0 && <div className="text-xs text-[#71717a]">Inclui taxa da maquininha ({number(cardFee)}%)</div>}
+            {showFeeDetails && cardFee > 0 && <div className="text-xs text-[#71717a]">Inclui taxa da maquininha ({number(cardFee)}%)</div>}
           </div>
           <div className="rounded-xl border-2 border-[#d4d4d8] bg-[#fafafa] p-4">
             <div className="text-xs font-bold uppercase tracking-wide text-[#52525b]">Cartão de crédito 2x</div>
             <div className="mt-1 font-mono text-2xl font-black text-[#27272a]">
               <span className="text-base font-bold text-[#52525b]">2 × </span>{money(installment2)}
             </div>
-            <div className="text-xs text-[#71717a]">
-              Total {money(card2Total)}{card2Fee > 0 && ` · taxa ${number(card2Fee)}% inclusa`}
-            </div>
+            {showFeeDetails && (
+              <div className="text-xs text-[#71717a]">
+                Total {money(card2Total)}{card2Fee > 0 && ` · taxa ${number(card2Fee)}% inclusa`}
+              </div>
+            )}
           </div>
         </section>
 
