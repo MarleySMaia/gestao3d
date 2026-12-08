@@ -8,7 +8,7 @@ const api = `http://localhost:${process.env.API_PORT || 3001}`;
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
-    port: 5180,
+    port: 5187,
     strictPort: false,
     open: true,
     proxy: {

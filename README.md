@@ -6,7 +6,7 @@ Aplicação local para gestão de pedidos de impressão 3D, controle de pagament
 
 ```bash
 npm install      # só na primeira vez
-npm run dev      # API (porta 3001) + interface (http://localhost:5180)
+npm run dev      # API (porta 3001) + interface (http://localhost:5187)
 ```
 
 Se a porta 3001 já estiver em uso por outro programa, rode com outra porta para a API: `API_PORT=3002 npm run dev` (no PowerShell: `$env:API_PORT=3002; npm run dev`).
