@@ -7,6 +7,7 @@ import OrdersPage from './pages/OrdersPage';
 import CalculatorPage from './pages/CalculatorPage';
 import ClientsPage from './pages/ClientsPage';
 import SettingsPage from './pages/SettingsPage';
+import QuotePage from './pages/QuotePage';
 
 const TABS = [
   { id: 'pedidos', label: 'Pedidos', icon: ClipboardList },
@@ -14,6 +15,12 @@ const TABS = [
   { id: 'clientes', label: 'Clientes', icon: Users },
   { id: 'config', label: 'Configurações', short: 'Ajustes', icon: Settings2 },
 ];
+
+// #orcamento/12 -> 12
+const getQuoteId = () => {
+  const m = window.location.hash.match(/^#orcamento\/(\d+)/);
+  return m ? m[1] : null;
+};
 
 const getHashTab = () => {
   const h = window.location.hash.replace('#', '');
@@ -23,11 +30,12 @@ const getHashTab = () => {
 function Shell() {
   const { settings, error } = useData();
   const [tab, setTab] = useState(getHashTab);
+  const [quoteId, setQuoteId] = useState(getQuoteId);
   const [prefill, setPrefill] = useState(null);
   const [theme, toggleTheme] = useTheme();
 
   useEffect(() => {
-    const onHash = () => setTab(getHashTab());
+    const onHash = () => { setTab(getHashTab()); setQuoteId(getQuoteId()); };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
@@ -39,6 +47,9 @@ function Shell() {
   };
   const clearPrefill = useCallback(() => setPrefill(null), []);
   const current = TABS.find((t) => t.id === tab) || TABS[0];
+
+  // orçamento: página própria, sem menu (para imprimir / enviar ao cliente)
+  if (quoteId) return <QuotePage id={quoteId} />;
 
   return (
     <div className="min-h-dvh">
@@ -102,7 +113,7 @@ function Shell() {
             <WifiOff className="mx-auto mb-3 text-red-400" size={40} />
             <h2 className="text-lg font-bold text-white">Não foi possível conectar ao servidor</h2>
             <p className="mt-2 text-sm text-zinc-400">Verifique se o backend está rodando (<code className="text-amber-300">npm run dev</code> na pasta do projeto) e recarregue a página.</p>
-            <p className="mt-2 font-mono text-xs text-zinc-600">{error}</p>
+            <p className="mt-3 rounded-lg bg-zinc-950 p-3 text-left text-sm text-amber-300">{error}</p>
           </div>
         ) : !settings ? (
           <div className="p-10 text-center text-zinc-500">Carregando…</div>

@@ -91,3 +91,10 @@ html { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%;
 button, a, select, label { touch-action: manipulation; }
 
 select option { background: var(--color-zinc-900); color: var(--color-zinc-100); }
+
+/* impressão (orçamento): A4, fundo branco e cores preservadas */
+@media print {
+  @page { size: A4; margin: 12mm; }
+  html, body { background: #ffffff !important; color-scheme: light; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}

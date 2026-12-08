@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  AlarmClock, Building2, CalendarClock, Check, CircleDollarSign, Filter, ImageOff, Pencil, Plus, Printer, Search, Store, User, Wallet, X,
+  AlarmClock, Building2, CalendarClock, Check, CircleDollarSign, FileText, Filter, ImageOff, Pencil, Plus, Printer, Search, Store, User, Wallet, X,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { CLIENT_TYPES, PAYMENTS, PAYMENT_MAP, STATUSES, STATUS_MAP, isInternal, statusesFor } from '../lib/constants';
@@ -119,6 +119,19 @@ function PaymentCell({ order, onChange }) {
         <div className="text-[11px] text-zinc-400">falta {money(remaining)}</div>
       )}
     </div>
+  );
+}
+
+/** link para o orçamento do cliente (não existe para uso interno) */
+function QuoteLink({ order, compact = false }) {
+  if (isInternal(order.client_type)) return null;
+  return (
+    <a href={`#orcamento/${order.id}`} target="_blank" rel="noreferrer" title="Gerar orçamento"
+      className={compact
+        ? 'rounded-lg p-2 text-zinc-400 hover:bg-zinc-800 hover:text-amber-300'
+        : 'flex items-center justify-center gap-1.5 rounded-lg border border-zinc-700 px-3 py-1.5 text-sm font-semibold text-zinc-200 hover:border-amber-400 hover:text-amber-300'}>
+      <FileText size={compact ? 17 : 15} />{!compact && 'Orçamento'}
+    </a>
   );
 }
 
@@ -292,7 +305,7 @@ export default function OrdersPage({ newOrderPrefill, clearPrefill }) {
               <th className="w-48 px-3 py-3">Datas</th>
               <th className="w-48 px-3 py-3">Produção</th>
               <th className="w-44 px-3 py-3">Financeiro</th>
-              <th className="w-14 px-3 py-3"></th>
+              <th className="w-24 px-3 py-3"></th>
             </tr>
           </thead>
           <tbody className="divide-y divide-zinc-800/80">
@@ -313,10 +326,13 @@ export default function OrdersPage({ newOrderPrefill, clearPrefill }) {
                 <td className="px-3 py-3"><StatusSelect order={o} onChange={quickUpdate} /></td>
                 <td className="px-3 py-3"><PaymentCell order={o} onChange={quickUpdate} /></td>
                 <td className="px-3 py-3">
-                  <button className="rounded-lg p-2 text-zinc-400 hover:bg-zinc-800 hover:text-amber-300" title="Editar"
-                    onClick={() => setModal({ open: true, order: o })}>
-                    <Pencil size={17} />
-                  </button>
+                  <div className="flex items-center justify-end">
+                    <QuoteLink order={o} compact />
+                    <button className="rounded-lg p-2 text-zinc-400 hover:bg-zinc-800 hover:text-amber-300" title="Editar"
+                      onClick={() => setModal({ open: true, order: o })}>
+                      <Pencil size={17} />
+                    </button>
+                  </div>
                 </td>
               </tr>
             ))}
@@ -340,7 +356,10 @@ export default function OrdersPage({ newOrderPrefill, clearPrefill }) {
             <div className="mt-auto grid grid-cols-2 gap-3 border-t border-zinc-800 pt-3">
               <DueDate order={o} />
               <PaymentCell order={o} onChange={quickUpdate} />
-              <div className="col-span-2"><StatusSelect order={o} onChange={quickUpdate} /></div>
+              <div className="col-span-2 flex gap-2">
+                <div className="flex-1"><StatusSelect order={o} onChange={quickUpdate} /></div>
+                <QuoteLink order={o} />
+              </div>
             </div>
           </div>
         ))}

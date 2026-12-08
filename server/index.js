@@ -5,12 +5,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import db, { DATA_DIR, DEFAULT_SETTINGS } from './db.js';
+import db, { DATA_DIR, DEFAULT_SETTINGS, TEXT_SETTINGS } from './db.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const UPLOADS = path.join(DATA_DIR, 'uploads');
 const CLIENT_DIST = path.join(__dirname, '..', 'client', 'dist');
-const PORT = process.env.PORT || 3001;
+// porta da API: PORT (Docker usa 3001) ou API_PORT; padrão local 3007
+// (trim: no cmd, "set API_PORT=3008 && ..." deixa um espaço no final)
+const PORT = Number(String(process.env.PORT || process.env.API_PORT || 3007).trim());
 
 fs.mkdirSync(UPLOADS, { recursive: true });
 
@@ -45,8 +47,11 @@ const wrap = (fn) => (req, res) => {
 
 function getSettings() {
   const rows = db.prepare('SELECT key, value FROM settings').all();
-  const out = { ...DEFAULT_SETTINGS };
-  for (const r of rows) out[r.key] = num(r.value, DEFAULT_SETTINGS[r.key]);
+  const out = { ...DEFAULT_SETTINGS, ...TEXT_SETTINGS };
+  for (const r of rows) {
+    if (r.key in TEXT_SETTINGS) out[r.key] = String(r.value ?? '');
+    else if (r.key in DEFAULT_SETTINGS) out[r.key] = num(r.value, DEFAULT_SETTINGS[r.key]);
+  }
   return out;
 }
 
@@ -129,7 +134,7 @@ function normalizeOrder(body) {
 app.get('/api/health', (req, res) => {
   try {
     db.prepare('SELECT 1').get();
-    res.json({ ok: true });
+    res.json({ ok: true, app: 'gestao3d' }); // 'app' identifica esta API (evita falar com outro programa na mesma porta)
   } catch (e) {
     res.status(500).json({ ok: false, error: e.message });
   }
@@ -140,13 +145,24 @@ app.get('/api/settings', wrap((req, res) => res.json(getSettings())));
 
 app.put('/api/settings', wrap((req, res) => {
   const up = db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');
-  const tx = db.transaction((data) => {
+  const data = req.body || {};
+  const oldLogo = getSettings().company_logo;
+  const tx = db.transaction(() => {
     for (const key of Object.keys(DEFAULT_SETTINGS)) {
       if (data[key] !== undefined) up.run(key, String(num(data[key], DEFAULT_SETTINGS[key])));
     }
+    for (const key of Object.keys(TEXT_SETTINGS)) {
+      if (data[key] === undefined) continue;
+      let v = String(data[key] ?? '').trim().slice(0, 1000);
+      if (key === 'company_logo') v = v ? path.basename(v) : '';
+      up.run(key, v);
+    }
   });
-  tx(req.body || {});
-  res.json(getSettings());
+  tx();
+  const s = getSettings();
+  // logo trocada/removida: apaga o arquivo antigo
+  if (oldLogo && oldLogo !== s.company_logo) removeImage(oldLogo);
+  res.json(s);
 }));
 
 // ---------- filaments ----------
@@ -336,7 +352,7 @@ app.post('/api/upload', (req, res) => {
 // imagem enviada mas descartada (pedido não salvo)
 app.delete('/api/upload/:filename', wrap((req, res) => {
   const name = path.basename(req.params.filename);
-  const used = db.prepare('SELECT 1 FROM orders WHERE image = ?').get(name);
+  const used = db.prepare('SELECT 1 FROM orders WHERE image = ?').get(name) || getSettings().company_logo === name;
   if (!used) removeImage(name);
   res.json({ ok: true });
 }));
@@ -351,6 +367,19 @@ const server = app.listen(PORT, () => {
   console.log(`\n  API Gestão 3D rodando em http://localhost:${PORT}`);
   console.log(`  Dados em: ${DATA_DIR}`);
   if (fs.existsSync(CLIENT_DIST)) console.log(`  Interface disponível em http://localhost:${PORT}\n`);
+});
+
+// porta ocupada: avisa claramente em vez de falhar em silêncio
+server.on('error', (err) => {
+  if (err.code === 'EADDRINUSE') {
+    console.error(`\n  ❌ A porta ${PORT} já está em uso por outro programa (talvez outra cópia do Gestão 3D).`);
+    console.error('     Feche o outro programa ou rode com outra porta:');
+    console.error('       Prompt (cmd): set API_PORT=3008&& npm run dev');
+    console.error('       PowerShell:   $env:API_PORT=3008; npm run dev');
+    console.error('       Git Bash:     API_PORT=3008 npm run dev\n');
+    process.exit(1);
+  }
+  throw err;
 });
 
 // desligamento limpo (docker stop): fecha conexões e o banco sem corromper o WAL

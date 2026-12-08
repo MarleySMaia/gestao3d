@@ -16,9 +16,16 @@ export function DataProvider({ children }) {
   const reloadClients = useCallback(() => api.get('/api/clients').then(setClients), []);
 
   useEffect(() => {
-    Promise.all([reloadSettings(), reloadFilaments(), reloadClients()]).catch((e) =>
-      setError(e.message || 'Não foi possível conectar à API'),
-    );
+    // confere se a API que respondeu é mesmo a do Gestão 3D (outra app pode estar na mesma porta)
+    api.get('/api/health')
+      .catch(() => ({}))
+      .then((h) => {
+        if (h?.app !== 'gestao3d') {
+          throw new Error('A porta da API está sendo usada por outro programa (talvez outra cópia do Gestão 3D). Feche-o ou rode com outra porta (veja o terminal).');
+        }
+        return Promise.all([reloadSettings(), reloadFilaments(), reloadClients()]);
+      })
+      .catch((e) => setError(e.message || 'Não foi possível conectar à API'));
   }, [reloadSettings, reloadFilaments, reloadClients]);
 
   return (

@@ -82,10 +82,22 @@ export const DEFAULT_SETTINGS = {
   fee_pct: 0,                // % maquininha/marketplace
   labor_hour: 20,            // R$/h mão de obra (quando informada em tempo)
   deposit_pct: 50,           // % do sinal
+  card_fee_pct: 5,           // % taxa da maquininha (pagamento no cartão, no orçamento)
+  quote_validity_days: 7,    // validade do orçamento (dias)
+};
+
+// configurações de texto (empresa / orçamento)
+export const TEXT_SETTINGS = {
+  company_name: '',
+  company_phone: '',
+  company_site: '',          // Instagram, site ou e-mail
+  company_logo: '',          // arquivo em uploads/
+  quote_note: 'Valores sujeitos a alteração após a validade. Prazo de produção combinado na confirmação do pedido.',
 };
 
 const insertSetting = db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');
 for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) insertSetting.run(k, String(v));
+for (const [k, v] of Object.entries(TEXT_SETTINGS)) insertSetting.run(k, String(v));
 
 const filamentCount = db.prepare('SELECT COUNT(*) AS n FROM filaments').get().n;
 if (filamentCount === 0) {
