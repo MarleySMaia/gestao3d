@@ -20,7 +20,7 @@ export default function QuotePage({ id }) {
   }, [id]);
 
   useEffect(() => {
-    if (order) document.title = `Orçamento #${order.id} — ${order.title}`;
+    if (order) document.title = `Orçamento — ${order.title}`;
     return () => { document.title = 'Gestão 3D'; };
   }, [order]);
 
@@ -44,7 +44,7 @@ export default function QuotePage({ id }) {
 
   const copyText = async () => {
     const lines = [
-      `*Orçamento nº ${order.id}*${s.company_name ? ` — ${s.company_name}` : ''}`,
+      `*Orçamento*${s.company_name ? ` — ${s.company_name}` : ''}`,
       clientName ? `Cliente: ${clientName}` : null,
       '',
       `${order.title}`,
@@ -95,7 +95,6 @@ export default function QuotePage({ id }) {
           </div>
           <div className="text-right">
             <div className="text-2xl font-black tracking-tight">ORÇAMENTO</div>
-            <div className="text-sm text-[#52525b]">Nº {String(order.id).padStart(5, '0')}</div>
             <div className="text-sm text-[#52525b]">Emitido em {dateBR(issued)}</div>
             {validUntil && <div className="text-sm font-semibold text-[#18181b]">Válido até {dateBR(validUntil)}</div>}
           </div>

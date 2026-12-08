@@ -21,7 +21,7 @@ export function DataProvider({ children }) {
       .catch(() => ({}))
       .then((h) => {
         if (h?.app !== 'gestao3d') {
-          throw new Error('A porta da API está sendo usada por outro programa (talvez outra cópia do Gestão 3D). Feche-o ou rode com API_PORT=3002 npm run dev.');
+          throw new Error('A porta da API está sendo usada por outro programa (talvez outra cópia do Gestão 3D). Feche-o ou rode com outra porta (veja o terminal).');
         }
         return Promise.all([reloadSettings(), reloadFilaments(), reloadClients()]);
       })

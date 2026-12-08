@@ -10,8 +10,9 @@ import db, { DATA_DIR, DEFAULT_SETTINGS, TEXT_SETTINGS } from './db.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const UPLOADS = path.join(DATA_DIR, 'uploads');
 const CLIENT_DIST = path.join(__dirname, '..', 'client', 'dist');
-// porta da API: PORT (Docker) ou API_PORT (dev, se a 3001 estiver ocupada)
-const PORT = process.env.PORT || process.env.API_PORT || 3001;
+// porta da API: PORT (Docker usa 3001) ou API_PORT; padrão local 3007
+// (trim: no cmd, "set API_PORT=3008 && ..." deixa um espaço no final)
+const PORT = Number(String(process.env.PORT || process.env.API_PORT || 3007).trim());
 
 fs.mkdirSync(UPLOADS, { recursive: true });
 
@@ -373,8 +374,9 @@ server.on('error', (err) => {
   if (err.code === 'EADDRINUSE') {
     console.error(`\n  ❌ A porta ${PORT} já está em uso por outro programa (talvez outra cópia do Gestão 3D).`);
     console.error('     Feche o outro programa ou rode com outra porta:');
-    console.error('       Git Bash:   API_PORT=3002 npm run dev');
-    console.error('       PowerShell: $env:API_PORT=3002; npm run dev\n');
+    console.error('       Prompt (cmd): set API_PORT=3008&& npm run dev');
+    console.error('       PowerShell:   $env:API_PORT=3008; npm run dev');
+    console.error('       Git Bash:     API_PORT=3008 npm run dev\n');
     process.exit(1);
   }
   throw err;
