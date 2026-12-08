@@ -197,8 +197,11 @@ export default function SettingsPage() {
             <Field label="Instagram / site / e-mail">
               <input className="input" placeholder="@seuperfil" value={form.company_site || ''} onChange={(e) => setField('company_site', e.target.value)} />
             </Field>
-            <Field label="Taxa da maquininha (cartão)" hint="Valor no cartão = à vista ÷ (1 − taxa), para você receber o mesmo">
+            <Field label="Taxa do cartão — crédito 1x" hint="Valor no cartão = à vista ÷ (1 − taxa), para você receber o mesmo">
               <NumInput suffix="%" value={form.card_fee_pct} onChange={(v) => setField('card_fee_pct', v)} />
+            </Field>
+            <Field label="Taxa do cartão — parcelado 2x" hint="Taxa total da maquininha para vender em 2 parcelas">
+              <NumInput suffix="%" value={form.card_fee_2x_pct} onChange={(v) => setField('card_fee_2x_pct', v)} />
             </Field>
             <Field label="Validade do orçamento">
               <NumInput suffix="dias" value={form.quote_validity_days} onChange={(v) => setField('quote_validity_days', v)} />

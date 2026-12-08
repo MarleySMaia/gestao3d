@@ -82,7 +82,8 @@ export const DEFAULT_SETTINGS = {
   fee_pct: 0,                // % maquininha/marketplace
   labor_hour: 20,            // R$/h mão de obra (quando informada em tempo)
   deposit_pct: 50,           // % do sinal
-  card_fee_pct: 5,           // % taxa da maquininha (pagamento no cartão, no orçamento)
+  card_fee_pct: 5,           // % taxa da maquininha no crédito 1x (orçamento)
+  card_fee_2x_pct: 7,        // % taxa da maquininha no crédito parcelado em 2x (orçamento)
   quote_validity_days: 7,    // validade do orçamento (dias)
 };
 
