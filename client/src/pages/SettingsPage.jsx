@@ -211,10 +211,10 @@ export default function SettingsPage() {
                 onChange={(e) => setField('quote_show_fee_details', e.target.checked ? '1' : '0')}
               />
               <span>
-                <span className="block text-sm font-semibold text-zinc-100">Mostrar detalhes das taxas no orçamento</span>
+                <span className="block text-sm font-semibold text-zinc-100">Mostrar formas de pagamento e taxas do cartão no orçamento</span>
                 <span className="block text-xs text-zinc-500">
-                  Exibe abaixo dos valores no cartão o percentual da taxa da maquininha e o total do parcelado em 2x.
-                  Desmarcado, o cliente vê só os valores.
+                  Marcado: mostra à vista, cartão 1x e cartão 2x, com o percentual das taxas e o total do parcelado.
+                  Desmarcado: o orçamento mostra apenas o valor total.
                 </span>
               </span>
             </label>

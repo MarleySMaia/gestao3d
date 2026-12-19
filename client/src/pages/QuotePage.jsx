@@ -41,8 +41,9 @@ export default function QuotePage({ id }) {
   const card2Fee = clampFee(s.card_fee_2x_pct);
   const installment2 = Math.round((withFee(card2Fee) / 2) * 100) / 100; // cada parcela (2x)
   const card2Total = Math.round(installment2 * 2 * 100) / 100;
-  // detalhes das taxas (percentual e total do 2x) podem ser ocultados nas configurações
-  const showFeeDetails = Number(s.quote_show_fee_details ?? 1) !== 0;
+  // formas de pagamento (à vista / cartão 1x / 2x, com taxas) só aparecem se habilitado nas configurações;
+  // desligado, o orçamento mostra apenas o valor total
+  const showPayments = Number(s.quote_show_fee_details ?? 1) !== 0;
   const issued = todayISO();
   const validDays = Math.max(0, Math.round(Number(s.quote_validity_days) || 0));
   const validUntil = validDays ? addDaysISO(issued, validDays) : null;
@@ -59,9 +60,13 @@ export default function QuotePage({ id }) {
       `${qty} un × ${money(unit)} = ${money(subtotal)}`,
       shipping > 0 ? `Frete: ${money(shipping)}` : null,
       '',
-      `*À vista (Pix/dinheiro): ${money(total)}*`,
-      `Cartão 1x: ${money(cardTotal)}`,
-      `Cartão 2x: 2 × ${money(installment2)}${showFeeDetails ? ` (total ${money(card2Total)})` : ''}`,
+      ...(showPayments
+        ? [
+            `*À vista (Pix/dinheiro): ${money(total)}*`,
+            `Cartão 1x: ${money(cardTotal)}`,
+            `Cartão 2x: 2 × ${money(installment2)} (total ${money(card2Total)})`,
+          ]
+        : [`*Valor total: ${money(total)}*`]),
       validUntil ? `\nVálido até ${dateBR(validUntil)}` : null,
     ].filter((l) => l !== null);
     try {
@@ -154,12 +159,13 @@ export default function QuotePage({ id }) {
           {shipping > 0 && (
             <div className="flex justify-between"><span className="text-[#52525b]">Frete</span><span className="font-mono">{money(shipping)}</span></div>
           )}
-          <div className="flex justify-between border-t border-[#18181b] pt-1.5 text-base font-black">
-            <span>Valor total</span><span className="font-mono">{money(total)}</span>
+          <div className={`flex items-end justify-between border-t border-[#18181b] pt-1.5 font-black ${showPayments ? 'text-base' : 'text-2xl'}`}>
+            <span className={showPayments ? '' : 'text-lg'}>Valor total</span><span className="font-mono">{money(total)}</span>
           </div>
         </div>
 
-        {/* formas de pagamento */}
+        {/* formas de pagamento (só se habilitado nas configurações) */}
+        {showPayments && (
         <section className="mt-6 grid gap-3 sm:grid-cols-3 print:grid-cols-3">
           <div className="rounded-xl border-2 border-[#16a34a] bg-[#f0fdf4] p-4">
             <div className="text-xs font-bold uppercase tracking-wide text-[#15803d]">À vista · Pix ou dinheiro</div>
@@ -168,20 +174,19 @@ export default function QuotePage({ id }) {
           <div className="rounded-xl border-2 border-[#d4d4d8] bg-[#fafafa] p-4">
             <div className="text-xs font-bold uppercase tracking-wide text-[#52525b]">Cartão de crédito 1x</div>
             <div className="mt-1 font-mono text-2xl font-black text-[#27272a]">{money(cardTotal)}</div>
-            {showFeeDetails && cardFee > 0 && <div className="text-xs text-[#71717a]">Inclui taxa da maquininha ({number(cardFee)}%)</div>}
+            {cardFee > 0 && <div className="text-xs text-[#71717a]">Inclui taxa da maquininha ({number(cardFee)}%)</div>}
           </div>
           <div className="rounded-xl border-2 border-[#d4d4d8] bg-[#fafafa] p-4">
             <div className="text-xs font-bold uppercase tracking-wide text-[#52525b]">Cartão de crédito 2x</div>
             <div className="mt-1 font-mono text-2xl font-black text-[#27272a]">
               <span className="text-base font-bold text-[#52525b]">2 × </span>{money(installment2)}
             </div>
-            {showFeeDetails && (
-              <div className="text-xs text-[#71717a]">
-                Total {money(card2Total)}{card2Fee > 0 && ` · taxa ${number(card2Fee)}% inclusa`}
-              </div>
-            )}
+            <div className="text-xs text-[#71717a]">
+              Total {money(card2Total)}{card2Fee > 0 && ` · taxa ${number(card2Fee)}% inclusa`}
+            </div>
           </div>
         </section>
+        )}
 
         {/* observações */}
         {s.quote_note && (
