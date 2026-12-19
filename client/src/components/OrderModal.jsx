@@ -274,10 +274,8 @@ export default function OrderModal({ open, order, onClose, onSaved, onDelete }) 
                   onChange={(e) => set({ quote_show_note: e.target.checked })}
                 />
                 <span>
-                  <span className="font-semibold text-zinc-200">Exibir a observação de rodapé no orçamento</span>
-                  {settings?.quote_note
-                    ? <span className="block truncate text-xs text-zinc-500" title={settings.quote_note}>“{settings.quote_note}”</span>
-                    : <span className="block text-xs text-zinc-500">Nenhuma observação definida em Configurações.</span>}
+                  <span className="font-semibold text-zinc-200">Exibir estas observações no orçamento</span>
+                  <span className="block text-xs text-zinc-500">Aparecem logo abaixo dos itens. Desmarque se forem anotações internas.</span>
                 </span>
               </label>
             )}
