@@ -23,6 +23,7 @@ const toForm = (order, settings, filaments) => {
       calc: { ...base, ...(order?.calc || {}) },
       total_price: order?.total_price ? String(order.total_price.toFixed(2)).replace('.', ',') : '',
       shipping: '',
+      quote_show_note: true,
       price_mode: 'total',
       unit_price: '',
       status: 'orcamento',
@@ -40,6 +41,7 @@ const toForm = (order, settings, filaments) => {
     calc: { ...base, ...order.calc, filament_id: order.calc?.filament_id ?? order.filament_id ?? base.filament_id },
     total_price: String(Number(order.total_price).toFixed(2)).replace('.', ','),
     shipping: order.shipping ? String(Number(order.shipping).toFixed(2)).replace('.', ',') : '',
+    quote_show_note: Number(order.quote_show_note ?? 1) !== 0,
     // como o valor foi editado da última vez: total do pedido ou por peça
     price_mode: order.calc?.price_mode === 'peca' ? 'peca' : 'total',
     unit_price: fmt2(Number(order.total_price) / Math.max(1, Number(order.quantity) || 1)),
@@ -155,6 +157,7 @@ export default function OrderModal({ open, order, onClose, onSaved, onDelete }) 
       quantity: result.qty,
       total_price: priceNum, // sempre o total (no modo por peça = valor da peça × quantidade)
       shipping: internal ? 0 : parseNum(form.shipping),
+      quote_show_note: form.quote_show_note ? 1 : 0,
       calc: { ...c, price_mode: form.price_mode },
     };
     try {
@@ -262,6 +265,22 @@ export default function OrderModal({ open, order, onClose, onSaved, onDelete }) 
               <textarea className="input min-h-[64px]" rows={2} placeholder="Cor, acabamento, detalhes combinados…"
                 value={form.notes} onChange={(e) => set({ notes: e.target.value })} />
             </Field>
+            {!internal && (
+              <label className="flex cursor-pointer items-start gap-2.5 text-sm">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-amber-400"
+                  checked={!!form.quote_show_note}
+                  onChange={(e) => set({ quote_show_note: e.target.checked })}
+                />
+                <span>
+                  <span className="font-semibold text-zinc-200">Exibir a observação de rodapé no orçamento</span>
+                  {settings?.quote_note
+                    ? <span className="block truncate text-xs text-zinc-500" title={settings.quote_note}>“{settings.quote_note}”</span>
+                    : <span className="block text-xs text-zinc-500">Nenhuma observação definida em Configurações.</span>}
+                </span>
+              </label>
+            )}
           </div>
         </div>
 

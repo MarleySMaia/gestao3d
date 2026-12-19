@@ -72,6 +72,10 @@ if (!orderCols.includes('shipping')) {
   // frete cobrado do cliente; o valor a pagar = total_price + shipping
   db.exec('ALTER TABLE orders ADD COLUMN shipping REAL NOT NULL DEFAULT 0');
 }
+if (!orderCols.includes('quote_show_note')) {
+  // 1 = o orçamento deste pedido exibe a observação de rodapé (configurações); 0 = oculta
+  db.exec('ALTER TABLE orders ADD COLUMN quote_show_note INTEGER NOT NULL DEFAULT 1');
+}
 
 export const DEFAULT_SETTINGS = {
   energy_kwh: 0.95,          // R$/kWh

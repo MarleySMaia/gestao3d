@@ -189,7 +189,7 @@ export default function QuotePage({ id }) {
         )}
 
         {/* observações */}
-        {s.quote_note && (
+        {s.quote_note && Number(order.quote_show_note ?? 1) !== 0 && (
           <p className="mt-6 whitespace-pre-line border-t border-[#e4e4e7] pt-4 text-xs text-[#71717a]">{s.quote_note}</p>
         )}
       </article>

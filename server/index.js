@@ -118,6 +118,7 @@ function normalizeOrder(body) {
     total_price: round2(num(body.total_price)),
     // frete só faz sentido para cliente (uso interno não tem cobrança)
     shipping: client_type === 'interno' ? 0 : Math.max(0, round2(num(body.shipping))),
+    quote_show_note: body.quote_show_note === false || Number(body.quote_show_note) === 0 ? 0 : 1,
     // uso interno (produção própria) não tem orçamento
     status: STATUSES.includes(body.status)
       ? (client_type === 'interno' && body.status === 'orcamento' ? 'fila' : body.status)
@@ -243,9 +244,9 @@ app.post('/api/orders', wrap((req, res) => {
   if (o.client_type === 'interno') o.payment_status = 'pendente';
   const info = db.prepare(`
     INSERT INTO orders (title, client_type, client_id, filament_id, filament_label, weight_g, print_minutes, quantity,
-      calc_json, total_price, shipping, status, payment_status, order_date, due_date, notes, image)
+      calc_json, total_price, shipping, quote_show_note, status, payment_status, order_date, due_date, notes, image)
     VALUES (@title, @client_type, @client_id, @filament_id, @filament_label, @weight_g, @print_minutes, @quantity,
-      @calc_json, @total_price, @shipping, @status, @payment_status, @order_date, @due_date, @notes, @image)
+      @calc_json, @total_price, @shipping, @quote_show_note, @status, @payment_status, @order_date, @due_date, @notes, @image)
   `).run(o);
   syncPayments(info.lastInsertRowid);
   res.status(201).json(hydrate(db.prepare(`${ORDER_SELECT} WHERE o.id = ?`).get(info.lastInsertRowid)));
@@ -260,7 +261,7 @@ app.put('/api/orders/:id', wrap((req, res) => {
   db.prepare(`
     UPDATE orders SET title=@title, client_type=@client_type, client_id=@client_id, filament_id=@filament_id,
       filament_label=@filament_label, weight_g=@weight_g, print_minutes=@print_minutes, quantity=@quantity,
-      calc_json=@calc_json, total_price=@total_price, shipping=@shipping, status=@status, payment_status=@payment_status,
+      calc_json=@calc_json, total_price=@total_price, shipping=@shipping, quote_show_note=@quote_show_note, status=@status, payment_status=@payment_status,
       order_date=@order_date, due_date=@due_date, notes=@notes, image=@image,
       updated_at=datetime('now','localtime')
     WHERE id=@id
