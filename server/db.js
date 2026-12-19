@@ -73,7 +73,7 @@ if (!orderCols.includes('shipping')) {
   db.exec('ALTER TABLE orders ADD COLUMN shipping REAL NOT NULL DEFAULT 0');
 }
 if (!orderCols.includes('quote_show_note')) {
-  // 1 = o orçamento deste pedido exibe a observação de rodapé (configurações); 0 = oculta
+  // 1 = o orçamento deste pedido exibe as observações do pedido (campo notes); 0 = oculta
   db.exec('ALTER TABLE orders ADD COLUMN quote_show_note INTEGER NOT NULL DEFAULT 1');
 }
 

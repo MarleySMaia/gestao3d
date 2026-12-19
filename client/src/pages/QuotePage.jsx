@@ -44,6 +44,8 @@ export default function QuotePage({ id }) {
   // formas de pagamento (à vista / cartão 1x / 2x, com taxas) só aparecem se habilitado nas configurações;
   // desligado, o orçamento mostra apenas o valor total
   const showPayments = Number(s.quote_show_fee_details ?? 1) !== 0;
+  // observações do campo "Observações" do pedido, se o pedido estiver marcado para exibi-las
+  const showOrderNotes = Number(order.quote_show_note ?? 1) !== 0 && !!order.notes?.trim();
   const issued = todayISO();
   const validDays = Math.max(0, Math.round(Number(s.quote_validity_days) || 0));
   const validUntil = validDays ? addDaysISO(issued, validDays) : null;
@@ -58,6 +60,7 @@ export default function QuotePage({ id }) {
       '',
       `${order.title}`,
       `${qty} un × ${money(unit)} = ${money(subtotal)}`,
+      showOrderNotes ? `Obs.: ${order.notes.trim()}` : null,
       shipping > 0 ? `Frete: ${money(shipping)}` : null,
       '',
       ...(showPayments
@@ -153,6 +156,14 @@ export default function QuotePage({ id }) {
           </tbody>
         </table>
 
+        {/* observações do próprio pedido (opção "Exibir observações no orçamento" no pedido) */}
+        {showOrderNotes && (
+          <div className="mt-3 rounded-lg border border-[#e4e4e7] bg-[#fafafa] px-3 py-2 text-sm">
+            <span className="text-xs font-bold uppercase tracking-wide text-[#71717a]">Observações</span>
+            <p className="mt-0.5 whitespace-pre-line text-[#27272a]">{order.notes.trim()}</p>
+          </div>
+        )}
+
         {/* totais */}
         <div className="mt-4 ml-auto w-full max-w-xs space-y-1 text-sm">
           <div className="flex justify-between"><span className="text-[#52525b]">Subtotal</span><span className="font-mono">{money(subtotal)}</span></div>
@@ -189,7 +200,7 @@ export default function QuotePage({ id }) {
         )}
 
         {/* observações */}
-        {s.quote_note && Number(order.quote_show_note ?? 1) !== 0 && (
+        {s.quote_note && (
           <p className="mt-6 whitespace-pre-line border-t border-[#e4e4e7] pt-4 text-xs text-[#71717a]">{s.quote_note}</p>
         )}
       </article>
