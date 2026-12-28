@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
-import { CheckCheck, Clock, Package, Percent, Wrench, Zap, Cog, Weight, Layers, RotateCcw, Box, LayoutGrid, Equal } from 'lucide-react';
-import { calculate, switchInputMode } from '../lib/calc';
+import { CheckCheck, Clock, Package, Percent, Wrench, Zap, Cog, Weight, Layers, RotateCcw, Box, LayoutGrid, Equal, Plus, Trash2 } from 'lucide-react';
+import { calculate, emptyLine, getLines, switchInputMode } from '../lib/calc';
 import { money, number } from '../lib/format';
 import { useData } from '../lib/store';
 import { Field, NumInput, Segmented } from './ui';
@@ -28,6 +28,66 @@ function PriceBox({ title, value, cost, profit, highlight }) {
         <div className="flex justify-between gap-1"><span>Custo</span><b className="text-zinc-200">{money(cost)}</b></div>
         <div className="flex justify-between gap-1"><span>Lucro</span><b className="text-emerald-300">{money(profit)}</b></div>
       </div>
+    </div>
+  );
+}
+
+/** lista de filamentos do projeto: cada linha com filamento, gramas e tempo */
+function FilamentLines({ value, onChange, filaments, r }) {
+  const lines = getLines(value, filaments[0]?.id);
+  const placa = r.inputMode === 'placa';
+  const update = (i, patch) => {
+    const { filament_id, weight_g, hours, minutes, ...rest } = value; // remove campos antigos
+    onChange({ ...rest, filament_lines: lines.map((l, j) => (j === i ? { ...l, ...patch } : l)) });
+  };
+  const add = () => {
+    const { filament_id, weight_g, hours, minutes, ...rest } = value;
+    onChange({ ...rest, filament_lines: [...lines, emptyLine(filaments[0]?.id ?? '')] });
+  };
+  const remove = (i) => onChange({ ...value, filament_lines: lines.filter((_, j) => j !== i) });
+
+  return (
+    <div className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-3">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <span className="label mb-0 truncate">Filamentos {placa ? '(totais da placa)' : '(de 1 peça)'}</span>
+        <button type="button" onClick={add} className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-xs font-bold text-amber-300 hover:bg-amber-400/10">
+          <Plus size={13} /> Adicionar<span className="hidden sm:inline"> filamento</span>
+        </button>
+      </div>
+
+      <div className="space-y-2.5">
+        {lines.map((l, i) => (
+          <div key={i} className="space-y-1.5 rounded-lg border border-zinc-800 bg-zinc-900/60 p-2">
+            <div className="flex items-center gap-1.5">
+              {lines.length > 1 && <span className="w-4 shrink-0 text-center font-mono text-xs text-zinc-500">{i + 1}</span>}
+              <select className="input" value={l.filament_id ?? ''} onChange={(e) => update(i, { filament_id: e.target.value })}>
+                <option value="">— selecione o filamento —</option>
+                {filaments.map((f) => (
+                  <option key={f.id} value={f.id}>{f.name}{f.brand ? ` · ${f.brand}` : ''} — {money(f.price_kg)}/kg</option>
+                ))}
+              </select>
+              {lines.length > 1 && (
+                <button type="button" onClick={() => remove(i)} title="Remover filamento"
+                  className="shrink-0 rounded-lg p-2 text-zinc-500 hover:bg-zinc-800 hover:text-red-400">
+                  <Trash2 size={15} />
+                </button>
+              )}
+            </div>
+            <div className={`grid grid-cols-2 gap-1.5 sm:grid-cols-3 ${lines.length > 1 ? 'pl-5.5' : ''}`}>
+              <NumInput value={l.weight_g} onChange={(v) => update(i, { weight_g: v })} suffix="g" placeholder="0" className="col-span-2 sm:col-span-1" />
+              <NumInput value={l.hours} onChange={(v) => update(i, { hours: v })} suffix="h" placeholder="0" />
+              <NumInput value={l.minutes} onChange={(v) => update(i, { minutes: v })} suffix="min" placeholder="0" />
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {lines.length > 1 && (
+        <div className="mt-2 flex items-center justify-between border-t border-zinc-800 pt-2 text-sm">
+          <span className="font-semibold text-zinc-300">Total {placa ? 'da placa' : 'da peça'}</span>
+          <span className="font-mono font-bold text-white">{number(r.informedWeight, 2)} g · {fmtTime(r.informedHours)}</span>
+        </div>
+      )}
     </div>
   );
 }
@@ -120,25 +180,9 @@ export default function Calculator({ value, onChange, onApply, applyLabel = 'Apl
         </div>
 
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Filamento" className="col-span-2">
-            <select className="input" value={value.filament_id ?? ''} onChange={(e) => set('filament_id')(e.target.value)}>
-              <option value="">— selecione —</option>
-              {filaments.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.name}{f.brand ? ` · ${f.brand}` : ''} — {money(f.price_kg)}/kg
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label={r.inputMode === 'placa' ? 'Peso total da placa' : 'Peso (de 1 peça)'} className="col-span-2 sm:col-span-1">
-            <NumInput value={value.weight_g} onChange={set('weight_g')} suffix="g" placeholder="0" />
-          </Field>
-          <Field label={r.inputMode === 'placa' ? 'Tempo total da placa' : 'Tempo (de 1 peça)'} className="col-span-2 sm:col-span-1">
-            <div className="flex gap-2">
-              <NumInput value={value.hours} onChange={set('hours')} suffix="h" placeholder="0" />
-              <NumInput value={value.minutes} onChange={set('minutes')} suffix="min" placeholder="0" />
-            </div>
-          </Field>
+          <div className="col-span-2">
+            <FilamentLines value={value} onChange={onChange} filaments={filaments} r={r} />
+          </div>
           {r.inputMode === 'placa' ? (
             <>
               <Field label="Peças na placa" className="col-span-1">
@@ -242,7 +286,20 @@ export default function Calculator({ value, onChange, onApply, applyLabel = 'Apl
         <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-zinc-500">Resumo por peça</div>
         <div className="text-sm">
           <Row icon={<Weight size={15} className="text-sky-400" />} label="Material"
-            formula={`${money(r.priceKg)}/kg ÷ 1000 × ${number(r.weight)} g`} value={money(r.material)} />
+            formula={r.lines.length > 1
+              ? `${r.lines.length} filamentos · ${number(r.weight)} g por peça`
+              : `${money(r.priceKg)}/kg ÷ 1000 × ${number(r.weight)} g`}
+            value={money(r.material)} />
+          {r.lines.length > 1 && (
+            <div className="-mt-1 border-b border-zinc-800/80 pb-1.5 pl-6">
+              {r.lines.map((l, i) => (
+                <div key={i} className="flex justify-between font-mono text-[11px] text-zinc-500">
+                  <span className="truncate">{l.filament?.name || '—'}{l.filament?.brand ? ` ${l.filament.brand}` : ''} · {number(l.weight / (r.inputMode === 'placa' ? r.platePieces : 1))} g</span>
+                  <span>{money(l.material / (r.inputMode === 'placa' ? r.platePieces : 1))}</span>
+                </div>
+              ))}
+            </div>
+          )}
           <Row icon={<Zap size={15} className="text-yellow-400" />} label="Energia"
             formula={`${number(s.printer_watts)} W ÷ 1000 × ${number(r.hours)} h × ${money(s.energy_kwh)}/kWh`} value={money(r.energy)} />
           <Row icon={<Cog size={15} className="text-zinc-400" />} label="Depreciação / manutenção"

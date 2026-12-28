@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Calculator as CalcIcon, ClipboardCopy, Eraser, FilePlus2 } from 'lucide-react';
 import Calculator from '../components/Calculator';
 import { useToast } from '../components/ui';
-import { calculate, emptyCalc } from '../lib/calc';
+import { calculate, emptyCalc, getLines } from '../lib/calc';
 import { duration, money, number, parseNum } from '../lib/format';
 import { useData } from '../lib/store';
 
@@ -14,8 +14,11 @@ export default function CalculatorPage({ onCreateOrder }) {
 
   // preenche o filamento padrão quando a lista chega
   useEffect(() => {
-    if (!calc.filament_id && filaments.length) setCalc((c) => ({ ...c, filament_id: filaments[0].id }));
-  }, [filaments, calc.filament_id]);
+    const lines = getLines(calc);
+    if (!lines[0]?.filament_id && filaments.length) {
+      setCalc((c) => ({ ...c, filament_lines: getLines(c).map((l, i) => (i === 0 ? { ...l, filament_id: filaments[0].id } : l)) }));
+    }
+  }, [filaments, calc]);
 
   const reset = () => { setCalc(emptyCalc(settings, filaments)); setTitle(''); };
 
@@ -24,7 +27,7 @@ export default function CalculatorPage({ onCreateOrder }) {
     const mins = Math.round(r.hours * 60); // por peça
     const text = [
       `Orçamento impressão 3D${title ? ` — ${title}` : ''}`,
-      `Material: ${r.filament?.name || '-'} • ${number(r.weight)}g • ${duration(mins) || '-'} por peça`,
+      `Material: ${r.filamentLabel || '-'} • ${number(r.weight)}g • ${duration(mins) || '-'} por peça`,
       r.qty > 1 ? `Quantidade: ${r.qty} un (${money(r.unitPrice)} cada)` : null,
       `Valor: ${money(r.total)}`,
     ].filter(Boolean).join('\n');

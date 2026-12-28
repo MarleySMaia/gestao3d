@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Box, Calculator, ClipboardList, Moon, Settings2, Sun, Users, WifiOff } from 'lucide-react';
+import { Box, Calculator, ClipboardList, Moon, Settings2, Sun, TrendingUp, Users, WifiOff } from 'lucide-react';
 import { useTheme } from './lib/theme';
 import { DataProvider, useData } from './lib/store';
 import { ToastProvider } from './components/ui';
@@ -8,9 +8,11 @@ import CalculatorPage from './pages/CalculatorPage';
 import ClientsPage from './pages/ClientsPage';
 import SettingsPage from './pages/SettingsPage';
 import QuotePage from './pages/QuotePage';
+import SalesPage from './pages/SalesPage';
 
 const TABS = [
   { id: 'pedidos', label: 'Pedidos', icon: ClipboardList },
+  { id: 'vendas', label: 'Vendas', icon: TrendingUp },
   { id: 'calculadora', label: 'Calculadora', short: 'Calcular', icon: Calculator },
   { id: 'clientes', label: 'Clientes', icon: Users },
   { id: 'config', label: 'Configurações', short: 'Ajustes', icon: Settings2 },
@@ -93,7 +95,7 @@ function Shell() {
 
       {/* navegação inferior (celular) */}
       <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-zinc-800 bg-zinc-950/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
-        <div className="grid grid-cols-4">
+        <div className="grid grid-cols-5">
           {TABS.map(({ id, label, short, icon: Icon }) => (
             <button key={id} onClick={() => go(id)} aria-current={tab === id ? 'page' : undefined}
               className={`relative flex flex-col items-center gap-1 pb-2 pt-2.5 text-[11px] font-bold transition active:bg-zinc-900 ${
@@ -121,6 +123,7 @@ function Shell() {
           <>
             {tab === 'pedidos' && <OrdersPage newOrderPrefill={prefill} clearPrefill={clearPrefill} />}
             {tab === 'calculadora' && <CalculatorPage onCreateOrder={(p) => { setPrefill(p); go('pedidos'); }} />}
+            {tab === 'vendas' && <SalesPage />}
             {tab === 'clientes' && <ClientsPage />}
             {tab === 'config' && <SettingsPage />}
           </>

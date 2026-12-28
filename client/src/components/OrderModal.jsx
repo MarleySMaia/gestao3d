@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Building2, Calculator as CalcIcon, Check, ChevronDown, FileText, Save, Trash2, Truck, Wand2 } from 'lucide-react';
+import { Building2, Calculator as CalcIcon, Check, ChevronDown, FileText, Save, Trash2, Truck, Wand2, ChevronRight } from 'lucide-react';
 import { api } from '../lib/api';
-import { calculate, emptyCalc } from '../lib/calc';
+import { calculate, emptyCalc, getLines, normalizeCalc } from '../lib/calc';
 import { addDaysISO, money, parseNum, todayISO } from '../lib/format';
-import { PAYMENTS, isInternal, statusesFor } from '../lib/constants';
+import { PAYMENT_MAP, isInternal, statusesFor } from '../lib/constants';
 import { useData } from '../lib/store';
 import Calculator from './Calculator';
 import ClientPicker from './ClientPicker';
@@ -12,6 +12,24 @@ import { Field, ImageLightbox, Modal, NumInput, Segmented, useToast } from './ui
 
 const autoDueDate = () => addDaysISO(todayISO(), 3);
 const fmt2 = (n) => (Number.isFinite(n) && n ? n.toFixed(2).replace('.', ',') : '');
+
+/** cálculo salvo no pedido no formato atual (pedidos antigos têm 1 filamento só) */
+const orderCalc = (order, base) => {
+  const c = order.calc || {};
+  const fallbackId = order.filament_id ?? base.filament_lines[0]?.filament_id ?? '';
+  // pedido sem cálculo salvo: monta a linha a partir dos dados técnicos do pedido
+  const legacy = c.filament_lines || c.weight_g !== undefined
+    ? c
+    : {
+        ...c,
+        filament_id: fallbackId,
+        weight_g: order.weight_g ? String(order.weight_g).replace('.', ',') : '',
+        hours: order.print_minutes ? String(Math.floor(order.print_minutes / 60)) : '',
+        minutes: order.print_minutes ? String(order.print_minutes % 60) : '',
+        quantity: c.quantity ?? order.quantity ?? 1,
+      };
+  return { ...base, ...normalizeCalc(legacy, fallbackId) };
+};
 
 const toForm = (order, settings, filaments) => {
   const base = emptyCalc(settings, filaments);
@@ -27,7 +45,7 @@ const toForm = (order, settings, filaments) => {
       price_mode: 'total',
       unit_price: '',
       status: 'orcamento',
-      payment_status: 'pendente',
+      lost_reason: '',
       order_date: todayISO(),
       due_date: autoDueDate(),
       notes: '',
@@ -38,7 +56,7 @@ const toForm = (order, settings, filaments) => {
     title: order.title,
     client_type: order.client_type,
     client_id: order.client_id,
-    calc: { ...base, ...order.calc, filament_id: order.calc?.filament_id ?? order.filament_id ?? base.filament_id },
+    calc: orderCalc(order, base),
     total_price: String(Number(order.total_price).toFixed(2)).replace('.', ','),
     shipping: order.shipping ? String(Number(order.shipping).toFixed(2)).replace('.', ',') : '',
     quote_show_note: Number(order.quote_show_note ?? 1) !== 0,
@@ -46,7 +64,7 @@ const toForm = (order, settings, filaments) => {
     price_mode: order.calc?.price_mode === 'peca' ? 'peca' : 'total',
     unit_price: fmt2(Number(order.total_price) / Math.max(1, Number(order.quantity) || 1)),
     status: order.status,
-    payment_status: order.payment_status,
+    lost_reason: order.lost_reason || '',
     order_date: order.order_date,
     due_date: order.due_date || '',
     notes: order.notes || '',
@@ -54,7 +72,11 @@ const toForm = (order, settings, filaments) => {
   };
 };
 
-export default function OrderModal({ open, order, onClose, onSaved, onDelete }) {
+/**
+ * live: versão atualizada do pedido (da lista) — usada só para mostrar o resumo de pagamentos,
+ * sem resetar o formulário quando um pagamento é lançado.
+ */
+export default function OrderModal({ open, order, live, onClose, onSaved, onDelete, onPayments }) {
   const { settings, filaments } = useData();
   const toast = useToast();
   const [form, setForm] = useState(() => toForm(order, settings, filaments));
@@ -69,7 +91,7 @@ export default function OrderModal({ open, order, onClose, onSaved, onDelete }) 
   useEffect(() => {
     if (open) {
       setForm(toForm(order, settings, filaments));
-      setShowCalc(!order?.id || !!order?.calc?.weight_g);
+      setShowCalc(!order?.id || getLines(order?.calc).some((l) => l.weight_g) || !!order?.weight_g);
       setPriceAuto(!order?.id && !order?.total_price);
       uploads.current = new Set();
     }
@@ -149,8 +171,8 @@ export default function OrderModal({ open, order, onClose, onSaved, onDelete }) 
     const c = form.calc;
     const payload = {
       ...form,
-      filament_id: c.filament_id || null,
-      filament_label: result.filament?.name || '',
+      filament_id: getLines(c)[0]?.filament_id || null,
+      filament_label: result.filamentLabel || '',
       // sempre por peça (no modo "placa" a calculadora já divide os totais)
       weight_g: Math.round(result.weight * 100) / 100,
       print_minutes: Math.round(result.hours * 60),
@@ -254,13 +276,34 @@ export default function OrderModal({ open, order, onClose, onSaved, onDelete }) 
                 </select>
               </Field>
               {!internal && (
-                <Field label="Pagamento">
-                  <select className="input" value={form.payment_status} onChange={(e) => set({ payment_status: e.target.value })}>
-                    {PAYMENTS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
-                  </select>
-                </Field>
+                <div className="col-span-2 lg:col-span-1">
+                  <span className="label">Pagamento</span>
+                  {isEdit ? (
+                    <button type="button" onClick={() => onPayments?.(live || order)} title="Ver e lançar pagamentos"
+                      className="input flex items-center gap-2 text-left hover:border-amber-400">
+                      <span className={`shrink-0 rounded-md border px-1.5 py-0.5 text-xs font-bold ${PAYMENT_MAP[(live || order).payment_status]?.cls}`}>
+                        {PAYMENT_MAP[(live || order).payment_status]?.label}
+                      </span>
+                      <span className="min-w-0 flex-1 truncate text-sm text-zinc-300">
+                        {money((live || order).amount_paid || 0)}
+                        <span className="text-zinc-500"> de {money((live || order).amount_due ?? 0)}</span>
+                      </span>
+                      <ChevronRight size={16} className="shrink-0 text-amber-300" />
+                    </button>
+                  ) : (
+                    <p className="input border-dashed text-xs text-zinc-500">
+                      Salve o pedido para lançar pagamentos.
+                    </p>
+                  )}
+                </div>
               )}
             </div>
+            {form.status === 'perdido' && (
+              <Field label="Motivo da perda (opcional)">
+                <input className="input" placeholder="Ex.: achou mais barato, desistiu, prazo não atendia…"
+                  value={form.lost_reason} onChange={(e) => set({ lost_reason: e.target.value })} />
+              </Field>
+            )}
             <Field label="Observações">
               <textarea className="input min-h-[64px]" rows={2} placeholder="Cor, acabamento, detalhes combinados…"
                 value={form.notes} onChange={(e) => set({ notes: e.target.value })} />
@@ -286,10 +329,11 @@ export default function OrderModal({ open, order, onClose, onSaved, onDelete }) 
         <div className="rounded-xl border border-zinc-800">
           <button type="button" onClick={() => setShowCalc((s) => !s)}
             className="flex w-full items-center justify-between rounded-t-xl px-4 py-3 text-left hover:bg-zinc-800/40">
-            <span className="flex items-center gap-2 font-bold text-white">
-              <CalcIcon size={18} className="text-amber-400" /> Calculadora de preço e dados técnicos
+            <span className="flex min-w-0 items-center gap-2 font-bold text-white">
+              <CalcIcon size={18} className="shrink-0 text-amber-400" />
+              <span className="truncate">Calculadora<span className="hidden sm:inline"> de preço e dados técnicos</span></span>
             </span>
-            <span className="flex items-center gap-3 text-sm text-zinc-400">
+            <span className="flex shrink-0 items-center gap-2 text-sm text-zinc-400 sm:gap-3">
               sugerido: <b className="font-mono text-amber-300">{money(result.total)}</b>
               <ChevronDown size={18} className={`transition ${showCalc ? 'rotate-180' : ''}`} />
             </span>

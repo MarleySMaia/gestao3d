@@ -32,8 +32,12 @@ const num = (v, def = 0) => {
   return Number.isFinite(n) ? n : def;
 };
 const round2 = (n) => Math.round(n * 100) / 100;
-const STATUSES = ['orcamento', 'fila', 'imprimindo', 'pos', 'entregue', 'cancelado'];
-const PAYMENTS = ['pendente', 'sinal', 'pago'];
+const STATUSES = ['orcamento', 'fila', 'imprimindo', 'pos', 'entregue', 'cancelado', 'perdido'];
+// formas de pagamento dos lançamentos
+const PAYMENT_METHODS = ['pix', 'dinheiro', 'debito', 'credito_1x', 'credito_2x', 'transferencia', 'outro'];
+// pedidos que entram em "a receber": não cancelados/perdidos; orçamento só se já recebeu algum pagamento
+const RECEIVABLE_WHERE = `o.status NOT IN ('cancelado','perdido') AND o.client_type <> 'interno'
+  AND (o.status <> 'orcamento' OR EXISTS (SELECT 1 FROM payments px WHERE px.order_id = o.id))`;
 const CLIENT_TYPES = ['balcao', 'interno', 'cliente'];
 
 const wrap = (fn) => (req, res) => {
@@ -62,28 +66,6 @@ function removeImage(filename) {
   fs.promises.unlink(full).catch(() => {});
 }
 
-/** Ajusta a tabela de pagamentos para refletir o status (pendente / sinal / pago). */
-function syncPayments(orderId) {
-  const order = db.prepare('SELECT total_price + shipping AS amount_due, payment_status FROM orders WHERE id = ?').get(orderId);
-  if (!order) return;
-  const { deposit_pct } = getSettings();
-  const target =
-    order.payment_status === 'pago'
-      ? order.amount_due
-      : order.payment_status === 'sinal'
-        ? round2((order.amount_due * deposit_pct) / 100)
-        : 0;
-  const current = db.prepare('SELECT COALESCE(SUM(amount),0) AS s FROM payments WHERE order_id = ?').get(orderId).s;
-  const diff = round2(target - current);
-  if (Math.abs(diff) < 0.005) return;
-  if (diff > 0) {
-    db.prepare('INSERT INTO payments (order_id, amount, paid_at) VALUES (?, ?, ?)').run(orderId, diff, today());
-  } else {
-    db.prepare('DELETE FROM payments WHERE order_id = ?').run(orderId);
-    if (target > 0) db.prepare('INSERT INTO payments (order_id, amount, paid_at) VALUES (?, ?, ?)').run(orderId, target, today());
-  }
-}
-
 const ORDER_SELECT = `
   SELECT o.*, c.name AS client_name, c.phone AS client_phone,
          COALESCE((SELECT SUM(amount) FROM payments p WHERE p.order_id = o.id), 0) AS amount_paid
@@ -96,7 +78,11 @@ function hydrate(o) {
   let calc = {};
   try { calc = JSON.parse(o.calc_json || '{}'); } catch { /* ignore */ }
   const { calc_json, ...rest } = o;
-  return { ...rest, calc };
+  // situação do pagamento calculada pelo que foi lançado: pendente / parcial / pago
+  const amount_due = round2((Number(o.total_price) || 0) + (Number(o.shipping) || 0));
+  const paid = round2(Number(o.amount_paid) || 0);
+  const payment_status = paid <= 0.004 ? 'pendente' : paid + 0.004 >= amount_due ? 'pago' : 'parcial';
+  return { ...rest, calc, amount_due, balance: round2(Math.max(amount_due - paid, 0)), payment_status };
 }
 
 function normalizeOrder(body) {
@@ -119,11 +105,13 @@ function normalizeOrder(body) {
     // frete só faz sentido para cliente (uso interno não tem cobrança)
     shipping: client_type === 'interno' ? 0 : Math.max(0, round2(num(body.shipping))),
     quote_show_note: body.quote_show_note === false || Number(body.quote_show_note) === 0 ? 0 : 1,
-    // uso interno (produção própria) não tem orçamento
+    // uso interno (produção própria) não tem orçamento nem "perdido"
     status: STATUSES.includes(body.status)
-      ? (client_type === 'interno' && body.status === 'orcamento' ? 'fila' : body.status)
+      ? (client_type === 'interno' && body.status === 'orcamento' ? 'fila'
+        : client_type === 'interno' && body.status === 'perdido' ? 'cancelado' : body.status)
       : (client_type === 'interno' ? 'fila' : 'orcamento'),
-    payment_status: PAYMENTS.includes(body.payment_status) ? body.payment_status : 'pendente',
+    lost_reason: body.status === 'perdido' ? String(body.lost_reason || '').trim().slice(0, 500) : '',
+    payment_status: 'pendente', // coluna legada: a situação real é calculada pelos lançamentos
     order_date: body.order_date || today(),
     due_date: body.due_date || null,
     notes: String(body.notes || ''),
@@ -241,52 +229,44 @@ app.get('/api/orders/:id', wrap((req, res) => {
 
 app.post('/api/orders', wrap((req, res) => {
   const o = normalizeOrder(req.body);
-  if (o.client_type === 'interno') o.payment_status = 'pendente';
   const info = db.prepare(`
     INSERT INTO orders (title, client_type, client_id, filament_id, filament_label, weight_g, print_minutes, quantity,
-      calc_json, total_price, shipping, quote_show_note, status, payment_status, order_date, due_date, notes, image)
+      calc_json, total_price, shipping, quote_show_note, status, lost_reason, payment_status, order_date, due_date, notes, image)
     VALUES (@title, @client_type, @client_id, @filament_id, @filament_label, @weight_g, @print_minutes, @quantity,
-      @calc_json, @total_price, @shipping, @quote_show_note, @status, @payment_status, @order_date, @due_date, @notes, @image)
+      @calc_json, @total_price, @shipping, @quote_show_note, @status, @lost_reason, @payment_status, @order_date, @due_date, @notes, @image)
   `).run(o);
-  syncPayments(info.lastInsertRowid);
   res.status(201).json(hydrate(db.prepare(`${ORDER_SELECT} WHERE o.id = ?`).get(info.lastInsertRowid)));
 }));
 
 app.put('/api/orders/:id', wrap((req, res) => {
-  const prev = db.prepare('SELECT image, payment_status FROM orders WHERE id = ?').get(req.params.id);
+  const prev = db.prepare('SELECT image FROM orders WHERE id = ?').get(req.params.id);
   if (!prev) return res.status(404).json({ error: 'Pedido não encontrado' });
   const o = normalizeOrder(req.body);
-  // uso interno não controla pagamento: mantém o que já existia (se voltar a ser cliente, nada se perde)
-  if (o.client_type === 'interno') o.payment_status = prev.payment_status;
   db.prepare(`
     UPDATE orders SET title=@title, client_type=@client_type, client_id=@client_id, filament_id=@filament_id,
       filament_label=@filament_label, weight_g=@weight_g, print_minutes=@print_minutes, quantity=@quantity,
-      calc_json=@calc_json, total_price=@total_price, shipping=@shipping, quote_show_note=@quote_show_note, status=@status, payment_status=@payment_status,
+      calc_json=@calc_json, total_price=@total_price, shipping=@shipping, quote_show_note=@quote_show_note, status=@status, lost_reason=@lost_reason,
       order_date=@order_date, due_date=@due_date, notes=@notes, image=@image,
       updated_at=datetime('now','localtime')
     WHERE id=@id
   `).run({ ...o, id: req.params.id });
   if (prev.image && prev.image !== o.image) removeImage(prev.image);
-  syncPayments(req.params.id);
   res.json(hydrate(db.prepare(`${ORDER_SELECT} WHERE o.id = ?`).get(req.params.id)));
 }));
 
-// atualização rápida (status de produção / pagamento) direto na tabela
+// atualização rápida do status de produção direto na tabela
 app.patch('/api/orders/:id', wrap((req, res) => {
   const { status, payment_status } = req.body || {};
   const cur = db.prepare('SELECT client_type FROM orders WHERE id = ?').get(req.params.id);
   if (!cur) return res.status(404).json({ error: 'Pedido não encontrado' });
   const internal = cur.client_type === 'interno';
-  if (internal && payment_status !== undefined) throw new Error('Uso interno não tem controle de pagamento');
+  if (payment_status !== undefined) throw new Error('Pagamentos são registrados pelos lançamentos do pedido');
   if (internal && status === 'orcamento') throw new Error('Uso interno não tem status de orçamento');
+  if (internal && status === 'perdido') throw new Error('Uso interno não pode ser marcado como perdido');
   if (status !== undefined) {
     if (!STATUSES.includes(status)) throw new Error('Status inválido');
-    db.prepare("UPDATE orders SET status = ?, updated_at = datetime('now','localtime') WHERE id = ?").run(status, req.params.id);
-  }
-  if (payment_status !== undefined) {
-    if (!PAYMENTS.includes(payment_status)) throw new Error('Situação de pagamento inválida');
-    db.prepare("UPDATE orders SET payment_status = ?, updated_at = datetime('now','localtime') WHERE id = ?").run(payment_status, req.params.id);
-    syncPayments(req.params.id);
+    db.prepare("UPDATE orders SET status = ?, lost_reason = CASE WHEN ? = 'perdido' THEN lost_reason ELSE '' END, updated_at = datetime('now','localtime') WHERE id = ?")
+      .run(status, status, req.params.id);
   }
   const o = db.prepare(`${ORDER_SELECT} WHERE o.id = ?`).get(req.params.id);
   if (!o) return res.status(404).json({ error: 'Pedido não encontrado' });
@@ -300,15 +280,104 @@ app.delete('/api/orders/:id', wrap((req, res) => {
   res.json({ ok: true });
 }));
 
+// ---------- pagamentos (lançamentos manuais) ----------
+const isoDate = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : null);
+
+function paymentInput(body) {
+  const amount = round2(num(body.amount));
+  if (!(amount > 0)) throw new Error('Informe um valor maior que zero.');
+  const method = PAYMENT_METHODS.includes(body.method) ? body.method : 'outro';
+  return { amount, method, paid_at: isoDate(body.paid_at) || today(), notes: String(body.notes || '').trim().slice(0, 300) };
+}
+
+function orderBalance(orderId, ignorePaymentId = null) {
+  const o = db.prepare('SELECT client_type, total_price + shipping AS due FROM orders WHERE id = ?').get(orderId);
+  if (!o) throw new Error('Pedido não encontrado');
+  if (o.client_type === 'interno') throw new Error('Uso interno não tem controle de pagamento');
+  const paid = db.prepare('SELECT COALESCE(SUM(amount),0) AS s FROM payments WHERE order_id = ? AND id IS NOT ?').get(orderId, ignorePaymentId).s;
+  return round2(o.due - paid);
+}
+
+app.get('/api/orders/:id/payments', wrap((req, res) => {
+  res.json(db.prepare('SELECT * FROM payments WHERE order_id = ? ORDER BY paid_at, id').all(req.params.id));
+}));
+
+app.post('/api/orders/:id/payments', wrap((req, res) => {
+  const p = paymentInput(req.body || {});
+  const balance = orderBalance(req.params.id);
+  if (p.amount > balance + 0.004) throw new Error(`Valor maior que o saldo do pedido (${balance.toFixed(2).replace('.', ',')}).`);
+  const info = db.prepare('INSERT INTO payments (order_id, amount, paid_at, method, notes) VALUES (?, ?, ?, ?, ?)')
+    .run(req.params.id, p.amount, p.paid_at, p.method, p.notes);
+  res.status(201).json(db.prepare('SELECT * FROM payments WHERE id = ?').get(info.lastInsertRowid));
+}));
+
+app.put('/api/payments/:id', wrap((req, res) => {
+  const cur = db.prepare('SELECT * FROM payments WHERE id = ?').get(req.params.id);
+  if (!cur) return res.status(404).json({ error: 'Lançamento não encontrado' });
+  const p = paymentInput(req.body || {});
+  const balance = orderBalance(cur.order_id, cur.id);
+  if (p.amount > balance + 0.004) throw new Error(`Valor maior que o saldo do pedido (${balance.toFixed(2).replace('.', ',')}).`);
+  db.prepare('UPDATE payments SET amount = ?, paid_at = ?, method = ?, notes = ? WHERE id = ?')
+    .run(p.amount, p.paid_at, p.method, p.notes, cur.id);
+  res.json(db.prepare('SELECT * FROM payments WHERE id = ?').get(cur.id));
+}));
+
+app.delete('/api/payments/:id', wrap((req, res) => {
+  db.prepare('DELETE FROM payments WHERE id = ?').run(req.params.id);
+  res.json({ ok: true });
+}));
+
+// ---------- vendas (recebimentos por período e a receber) ----------
+app.get('/api/sales', wrap((req, res) => {
+  const t = today();
+  const from = isoDate(req.query.from) || `${t.slice(0, 7)}-01`;
+  const to = isoDate(req.query.to) || t;
+  const items = db.prepare(`
+    SELECT p.id, p.order_id, p.amount, p.paid_at, p.method, p.notes,
+           o.title AS order_title, o.client_type, c.name AS client_name
+    FROM payments p JOIN orders o ON o.id = p.order_id LEFT JOIN clients c ON c.id = o.client_id
+    WHERE p.paid_at BETWEEN ? AND ? AND o.client_type <> 'interno'
+    ORDER BY p.paid_at DESC, p.id DESC
+  `).all(from, to);
+  const byMethod = {};
+  for (const i of items) {
+    const m = i.method || ''; // lançamentos antigos não têm forma: "Não informado"
+    byMethod[m] = byMethod[m] || { method: m, total: 0, count: 0 };
+    byMethod[m].total = round2(byMethod[m].total + i.amount);
+    byMethod[m].count += 1;
+  }
+  const receivables = db.prepare(`
+    SELECT * FROM (
+      SELECT o.id, o.title, o.status, o.due_date, o.order_date, o.client_type, c.name AS client_name,
+             o.total_price + o.shipping AS amount_due,
+             COALESCE((SELECT SUM(amount) FROM payments p WHERE p.order_id = o.id),0) AS amount_paid
+      FROM orders o LEFT JOIN clients c ON c.id = o.client_id
+      WHERE ${RECEIVABLE_WHERE}
+    ) WHERE amount_due - amount_paid > 0.004
+    ORDER BY COALESCE(due_date, '9999-12-31'), id
+  `).all().map((r) => ({ ...r, balance: round2(r.amount_due - r.amount_paid) }));
+  res.json({
+    from, to,
+    total: round2(items.reduce((a, i) => a + i.amount, 0)),
+    count: items.length,
+    orders_count: new Set(items.map((i) => i.order_id)).size,
+    by_method: Object.values(byMethod).sort((a, b) => b.total - a.total),
+    items,
+    receivables,
+    receivable_total: round2(receivables.reduce((a, r) => a + r.balance, 0)),
+  });
+}));
+
 // ---------- dashboard ----------
 app.get('/api/summary', wrap((req, res) => {
   const t = today();
   const month = t.slice(0, 7);
   const receivable = db.prepare(`
-    SELECT COALESCE(SUM(o.total_price + o.shipping - COALESCE((SELECT SUM(amount) FROM payments p WHERE p.order_id = o.id),0)),0) AS v,
-           COUNT(*) AS n
-    FROM orders o
-    WHERE o.status NOT IN ('cancelado','orcamento') AND o.payment_status <> 'pago' AND o.client_type <> 'interno'
+    SELECT COALESCE(SUM(b.balance),0) AS v, COUNT(*) AS n FROM (
+      SELECT o.total_price + o.shipping - COALESCE((SELECT SUM(amount) FROM payments p WHERE p.order_id = o.id),0) AS balance
+      FROM orders o
+      WHERE ${RECEIVABLE_WHERE}
+    ) b WHERE b.balance > 0.004
   `).get();
   const paidMonth = db.prepare(`
     SELECT COALESCE(SUM(p.amount),0) AS v, COUNT(DISTINCT p.order_id) AS n
@@ -318,7 +387,7 @@ app.get('/api/summary', wrap((req, res) => {
   const production = db.prepare(`SELECT COUNT(*) AS n FROM orders WHERE status IN ('fila','imprimindo','pos')`).get();
   const late = db.prepare(`
     SELECT COUNT(*) AS n FROM orders
-    WHERE due_date IS NOT NULL AND due_date < ? AND status NOT IN ('entregue','cancelado')
+    WHERE due_date IS NOT NULL AND due_date < ? AND status NOT IN ('entregue','cancelado','perdido')
   `).get(t);
   res.json({
     receivable: round2(receivable.v), receivable_count: receivable.n,
