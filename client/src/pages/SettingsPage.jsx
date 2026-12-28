@@ -73,7 +73,6 @@ const FIELDS = {
     { key: 'failure_pct', label: 'Taxa padrão de falha / perda', suffix: '%', hint: 'Impressões perdidas, purga, suportes' },
     { key: 'profit_pct', label: 'Margem de lucro padrão', suffix: '%', hint: '100% = dobro do custo' },
     { key: 'fee_pct', label: 'Taxa embutida no preço (marketplace)', suffix: '%', hint: 'Entra no preço sugerido. Ex.: Shopee ~ 20%' },
-    { key: 'deposit_pct', label: 'Percentual do sinal', suffix: '%', hint: 'Valor considerado recebido em “Sinal”' },
   ],
 };
 

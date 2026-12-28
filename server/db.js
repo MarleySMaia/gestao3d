@@ -72,6 +72,18 @@ if (!orderCols.includes('shipping')) {
   // frete cobrado do cliente; o valor a pagar = total_price + shipping
   db.exec('ALTER TABLE orders ADD COLUMN shipping REAL NOT NULL DEFAULT 0');
 }
+if (!orderCols.includes('lost_reason')) {
+  // motivo quando um orçamento é marcado como "perdido" (não aprovado)
+  db.exec("ALTER TABLE orders ADD COLUMN lost_reason TEXT NOT NULL DEFAULT ''");
+}
+const payCols = db.prepare('PRAGMA table_info(payments)').all().map((c) => c.name);
+if (!payCols.includes('method')) {
+  // forma de pagamento de cada lançamento (pix, dinheiro, debito, credito_1x, ...)
+  db.exec("ALTER TABLE payments ADD COLUMN method TEXT NOT NULL DEFAULT ''");
+}
+if (!payCols.includes('notes')) {
+  db.exec("ALTER TABLE payments ADD COLUMN notes TEXT NOT NULL DEFAULT ''");
+}
 if (!orderCols.includes('quote_show_note')) {
   // 1 = o orçamento deste pedido exibe as observações do pedido (campo notes); 0 = oculta
   db.exec('ALTER TABLE orders ADD COLUMN quote_show_note INTEGER NOT NULL DEFAULT 1');

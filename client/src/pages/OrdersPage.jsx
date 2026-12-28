@@ -3,13 +3,14 @@ import {
   AlarmClock, Building2, CalendarClock, Check, CircleDollarSign, FileText, Filter, ImageOff, Pencil, Plus, Printer, Search, Store, User, Wallet, X,
 } from 'lucide-react';
 import { api } from '../lib/api';
-import { CLIENT_TYPES, PAYMENTS, PAYMENT_MAP, STATUSES, STATUS_MAP, isInternal, statusesFor } from '../lib/constants';
+import { CLIENT_TYPES, PAYMENTS, PAYMENT_MAP, STATUSES, STATUS_MAP, isFinished, isInternal, statusesFor } from '../lib/constants';
 import { dateBR, daysUntil, duration, money, number } from '../lib/format';
 import OrderModal from '../components/OrderModal';
-import { Badge, ImageLightbox, Modal, useToast } from '../components/ui';
+import PaymentsModal from '../components/PaymentsModal';
+import { Badge, ImageLightbox, Modal, Segmented, useToast } from '../components/ui';
 
 const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-const isClosed = (o) => o.status === 'entregue' || o.status === 'cancelado';
+const isClosed = (o) => ['entregue', 'cancelado', 'perdido'].includes(o.status);
 
 function SummaryCard({ icon, label, value, sub, tone, onClick, active }) {
   const tones = {
@@ -77,11 +78,10 @@ function StatusSelect({ order, onChange }) {
   );
 }
 
-function PaymentCell({ order, onChange }) {
+function PaymentCell({ order, onPayments }) {
   const p = PAYMENT_MAP[order.payment_status];
   const shipping = Number(order.shipping) || 0;
-  const amountDue = order.total_price + shipping; // pedido + frete
-  const remaining = amountDue - order.amount_paid;
+  const amountDue = order.amount_due ?? order.total_price + shipping; // pedido + frete
   // uso interno: produção própria, sem cobrança — mostra só o valor de referência
   if (isInternal(order.client_type)) {
     return (
@@ -103,20 +103,21 @@ function PaymentCell({ order, onChange }) {
           inclui frete {money(shipping)}
         </div>
       )}
-      <div className="flex items-center gap-1.5">
-        <select value={order.payment_status} onChange={(e) => onChange(order, { payment_status: e.target.value })}
-          className={`cursor-pointer rounded-md border px-1.5 py-0.5 text-xs font-bold outline-none ${p?.cls}`}>
-          {PAYMENTS.map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}
-        </select>
-        {order.payment_status !== 'pago' && amountDue > 0 && (
-          <button type="button" title="Marcar como pago" onClick={() => onChange(order, { payment_status: 'pago' })}
-            className="flex items-center gap-1 rounded-md border border-emerald-500/60 bg-emerald-500/10 px-1.5 py-0.5 text-xs font-bold text-emerald-300 hover:bg-emerald-500 hover:text-white">
-            <Check size={12} /> Pago
-          </button>
-        )}
-      </div>
-      {order.payment_status === 'sinal' && (
-        <div className="text-[11px] text-zinc-400">falta {money(remaining)}</div>
+      {order.status === 'perdido' ? (
+        <span className="text-[11px] text-zinc-500">orçamento não aprovado</span>
+      ) : (
+        <button type="button" onClick={() => onPayments(order)} title="Ver e lançar pagamentos"
+          className="flex flex-wrap items-center gap-1.5 text-left">
+          <span className={`rounded-md border px-1.5 py-0.5 text-xs font-bold ${p?.cls}`}>{p?.label}</span>
+          {order.payment_status === 'parcial' && (
+            <span className="whitespace-nowrap text-[11px] text-zinc-400">falta {money(order.balance)}</span>
+          )}
+          {order.payment_status !== 'pago' && amountDue > 0 && (
+            <span className="flex items-center gap-0.5 rounded-md border border-emerald-500/50 px-1.5 py-0.5 text-[11px] font-bold text-emerald-300 hover:bg-emerald-500/15">
+              <Plus size={11} /> Pagamento
+            </span>
+          )}
+        </button>
       )}
     </div>
   );
@@ -162,6 +163,9 @@ export default function OrdersPage({ newOrderPrefill, clearPrefill }) {
   const [modal, setModal] = useState({ open: false, order: null });
   const [zoom, setZoom] = useState(null);
   const [confirmDel, setConfirmDel] = useState(null);
+  // visão: em andamento (padrão) | histórico (encerrados: cancelados, perdidos, entregues e quitados) | todos
+  const [view, setView] = useState('andamento');
+  const [payOrder, setPayOrder] = useState(null); // pedido com a janela de pagamentos aberta
 
   const load = useCallback(async () => {
     try {
@@ -203,7 +207,7 @@ export default function OrdersPage({ newOrderPrefill, clearPrefill }) {
       const updated = await api.patch(`/api/orders/${order.id}`, patch);
       setOrders((list) => list.map((o) => (o.id === order.id ? updated : o)));
       api.get('/api/summary').then(setSummary);
-      if (patch.payment_status === 'pago') toast(`#${order.id} marcado como pago`);
+      if (patch.status === 'perdido') toast(`#${order.id} marcado como perdido — está no Histórico`);
     } catch (e) {
       toast(e.message, 'error');
       load();
@@ -226,23 +230,31 @@ export default function OrdersPage({ newOrderPrefill, clearPrefill }) {
   const filtered = useMemo(() => {
     const nq = norm(q.trim());
     return orders.filter((o) => {
+      if (view === 'andamento' && isFinished(o)) return false;
+      if (view === 'historico' && !isFinished(o)) return false;
       if (status === 'abertos' && isClosed(o)) return false;
       if (status === 'producao' && !['fila', 'imprimindo', 'pos'].includes(o.status)) return false;
       if (status === 'atrasados' && !(o.due_date && daysUntil(o.due_date) < 0 && !isClosed(o))) return false;
       if (!['todos', 'abertos', 'producao', 'atrasados'].includes(status) && o.status !== status) return false;
       // filtros de pagamento não se aplicam à produção interna
       if (payment !== 'todos' && isInternal(o.client_type)) return false;
-      if (payment === 'areceber' && (o.payment_status === 'pago' || ['cancelado', 'orcamento'].includes(o.status))) return false;
+      if (payment === 'areceber' && (o.payment_status === 'pago' || ['cancelado', 'perdido'].includes(o.status) || (o.status === 'orcamento' && !(o.amount_paid > 0)))) return false;
       if (!['todos', 'areceber'].includes(payment) && o.payment_status !== payment) return false;
       if (nq) {
-        const hay = norm(`${o.title} ${o.client_name || ''} ${o.client_type === 'interno' ? 'interno' : ''} ${o.client_type === 'balcao' ? 'balcao avulso' : ''} ${o.notes} #${o.id}`);
+        const hay = norm(`${o.title} ${o.client_name || ''} ${o.client_type === 'interno' ? 'interno' : ''} ${o.client_type === 'balcao' ? 'balcao avulso' : ''} ${o.notes} ${o.lost_reason || ''} ${o.filament_label || ''} #${o.id}`);
         if (!hay.includes(nq)) return false;
       }
       return true;
     });
-  }, [orders, q, status, payment]);
+  }, [orders, q, status, payment, view]);
 
   const hasFilter = q || status !== 'todos' || payment !== 'todos';
+  const counts = useMemo(() => {
+    const fin = orders.filter(isFinished).length;
+    return { andamento: orders.length - fin, historico: fin, todos: orders.length };
+  }, [orders]);
+  // os cards do topo sempre olham pedidos em andamento
+  const focus = (st, pay) => { setStatus(st); setPayment(pay); setView('andamento'); };
 
   return (
     <div className="space-y-5">
@@ -250,15 +262,32 @@ export default function OrdersPage({ newOrderPrefill, clearPrefill }) {
       <div className="grid grid-cols-2 gap-2.5 sm:gap-3 xl:grid-cols-4">
         <SummaryCard tone="amber" icon={<Wallet className="text-amber-300" />} label="Total a receber"
           value={money(summary?.receivable)} sub={`${summary?.receivable_count ?? 0} pedido(s) pendente(s)`}
-          active={payment === 'areceber'} onClick={() => { setPayment(payment === 'areceber' ? 'todos' : 'areceber'); setStatus('todos'); }} />
-        <SummaryCard tone="emerald" icon={<CircleDollarSign className="text-emerald-300" />} label="Pago no mês"
+          active={payment === 'areceber'} onClick={() => focus('todos', payment === 'areceber' ? 'todos' : 'areceber')} />
+        <SummaryCard tone="emerald" icon={<CircleDollarSign className="text-emerald-300" />} label="Recebido no mês"
           value={money(summary?.paid_month)} sub={new Date().toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })} />
         <SummaryCard tone="violet" icon={<Printer className="text-violet-300" />} label="Em produção"
           value={summary?.production ?? 0} sub="na fila, imprimindo ou pós"
-          active={status === 'producao'} onClick={() => { setStatus(status === 'producao' ? 'todos' : 'producao'); setPayment('todos'); }} />
+          active={status === 'producao'} onClick={() => focus(status === 'producao' ? 'todos' : 'producao', 'todos')} />
         <SummaryCard tone="red" icon={<AlarmClock className="text-red-400" />} label="Atrasados"
           value={summary?.late ?? 0} sub="previsão vencida"
-          active={status === 'atrasados'} onClick={() => { setStatus(status === 'atrasados' ? 'todos' : 'atrasados'); setPayment('todos'); }} />
+          active={status === 'atrasados'} onClick={() => focus(status === 'atrasados' ? 'todos' : 'atrasados', 'todos')} />
+      </div>
+
+      {/* visões: em andamento / histórico / todos */}
+      <div className="flex flex-wrap items-center gap-2">
+        <Segmented
+          nowrap
+          value={view}
+          onChange={setView}
+          options={[
+            { value: 'andamento', label: `Em andamento (${counts.andamento})` },
+            { value: 'historico', label: `Histórico (${counts.historico})` },
+            { value: 'todos', label: `Todos (${counts.todos})` },
+          ]}
+        />
+        {view === 'historico' && (
+          <span className="text-xs text-zinc-500">Cancelados, perdidos e entregues já quitados.</span>
+        )}
       </div>
 
       {/* filtros */}
@@ -324,7 +353,7 @@ export default function OrdersPage({ newOrderPrefill, clearPrefill }) {
                 <td className="px-3 py-3"><ClientCell order={o} /></td>
                 <td className="px-3 py-3"><DueDate order={o} /></td>
                 <td className="px-3 py-3"><StatusSelect order={o} onChange={quickUpdate} /></td>
-                <td className="px-3 py-3"><PaymentCell order={o} onChange={quickUpdate} /></td>
+                <td className="px-3 py-3"><PaymentCell order={o} onPayments={setPayOrder} /></td>
                 <td className="px-3 py-3">
                   <div className="flex items-center justify-end">
                     <QuoteLink order={o} compact />
@@ -355,7 +384,7 @@ export default function OrdersPage({ newOrderPrefill, clearPrefill }) {
             </div>
             <div className="mt-auto grid grid-cols-2 gap-3 border-t border-zinc-800 pt-3">
               <DueDate order={o} />
-              <PaymentCell order={o} onChange={quickUpdate} />
+              <PaymentCell order={o} onPayments={setPayOrder} />
               <div className="col-span-2 flex gap-2">
                 <div className="flex-1"><StatusSelect order={o} onChange={quickUpdate} /></div>
                 <QuoteLink order={o} />
@@ -380,10 +409,23 @@ export default function OrdersPage({ newOrderPrefill, clearPrefill }) {
       <OrderModal
         open={modal.open}
         order={modal.order}
+        live={modal.order?.id ? orders.find((x) => x.id === modal.order.id) : null}
+        onPayments={setPayOrder}
         onClose={() => setModal({ open: false, order: null })}
         onSaved={() => { setModal({ open: false, order: null }); load(); }}
         onDelete={(o) => setConfirmDel(o)}
       />
+      <PaymentsModal
+        order={payOrder}
+        onClose={() => setPayOrder(null)}
+        onChanged={async () => {
+          const [o, s] = await Promise.all([api.get('/api/orders'), api.get('/api/summary')]);
+          setOrders(o);
+          setSummary(s);
+          setPayOrder((cur) => (cur ? o.find((x) => x.id === cur.id) || null : null));
+        }}
+      />
+
       <ImageLightbox src={zoom} onClose={() => setZoom(null)} />
       <Modal open={!!confirmDel} onClose={() => setConfirmDel(null)} size="sm" title="Excluir pedido?"
         footer={<>
